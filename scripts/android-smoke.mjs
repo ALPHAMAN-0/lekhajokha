@@ -134,13 +134,60 @@ async function typeText(text) {
   throw new Error(`Typing "${text}" into the field did not work`)
 }
 
-function assertRunning() {
-  const pid = adb('shell', 'pidof', PACKAGE).trim()
-  if (!pid) throw new Error('The app is not running: it closed or crashed')
+function assertNoCrash() {
   const crashes = adb('logcat', '-d', '-b', 'crash')
   if (crashes.includes(PACKAGE)) {
     writeFileSync(join(outDir, 'crash.txt'), crashes)
     throw new Error('The crash log mentions the app; see crash.txt')
+  }
+}
+
+function assertRunning() {
+  let pid = ''
+  try {
+    pid = adb('shell', 'pidof', PACKAGE).trim()
+  } catch {
+    // pidof exits with an error when there is no such process
+  }
+  if (!pid) throw new Error('The app is not running: it closed or crashed')
+  assertNoCrash()
+}
+
+/** The app whose window is in front, as Android reports it. */
+function inFront() {
+  try {
+    const activities = adb('shell', 'dumpsys', 'activity', 'activities')
+    return activities.match(/(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:]\s*ActivityRecord\{\S+ \S+ ([\w.]+)\//)?.[1] ?? 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
+
+function saveLog(name) {
+  try {
+    writeFileSync(join(outDir, name), adb('logcat', '-d'))
+  } catch {
+    // The device is gone; there is no log to save.
+  }
+}
+
+/**
+ * Opens the app and waits for one of the texts. A struggling emulator sometimes
+ * puts its own home screen back in front, so the app is opened again when that
+ * happens. A crash of the app is never retried: it fails the test.
+ */
+async function openApp(texts, seconds) {
+  for (let attempt = 1; ; attempt += 1) {
+    console.log(adb('shell', 'am', 'start', '-W', '-n', `${PACKAGE}/.MainActivity`).trim())
+    try {
+      return await waitForAny(texts, seconds)
+    } catch (error) {
+      assertNoCrash()
+      const front = inFront()
+      if (attempt === 3 || front === PACKAGE) throw error
+      console.log(`open try ${attempt}: "${front}" is in front, not the app; opening it again`)
+      saveLog(`open-try-${attempt}-logcat.txt`)
+    }
   }
 }
 
@@ -152,10 +199,9 @@ try {
 
   step('Open the app')
   adb('logcat', '-c')
-  console.log(adb('shell', 'am', 'start', '-W', '-n', `${PACKAGE}/.MainActivity`).trim())
+  const first = await openApp([SETUP_TITLE, WELCOME_TITLE], 120)
 
   step('First screen')
-  const first = await waitForAny([SETUP_TITLE, WELCOME_TITLE], 120)
   console.log(`saw: ${first.found}`)
   assertRunning()
   screenshot('1-first-screen.png')
@@ -172,14 +218,13 @@ try {
     step('Home screen')
     await waitForAny([HOME_EMPTY], 60)
     assertRunning()
-    adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE') // put the keyboard away for the picture
-    await sleep(1500)
+    await sleep(1500) // the keyboard slides away by itself when the form closes
     screenshot('3-home.png')
 
     step('Close and open again: the shop must still be there')
     adb('shell', 'am', 'force-stop', PACKAGE)
-    adb('shell', 'am', 'start', '-W', '-n', `${PACKAGE}/.MainActivity`)
-    await waitForAny([HOME_EMPTY], 60)
+    await sleep(2000)
+    await openApp([HOME_EMPTY], 60)
     assertRunning()
     screenshot('4-after-restart.png')
   } else {
@@ -189,10 +234,7 @@ try {
   console.log('\nSmoke test passed.')
 } catch (error) {
   console.error(`\nSmoke test FAILED: ${error instanceof Error ? error.message : error}`)
-  try {
-    writeFileSync(join(outDir, 'logcat.txt'), adb('logcat', '-d', '-t', '2000'))
-  } catch {
-    // The device is gone; there is no log to save.
-  }
+  console.error(`In front at the end: ${inFront()}`)
+  saveLog('logcat.txt')
   process.exit(1)
 }
