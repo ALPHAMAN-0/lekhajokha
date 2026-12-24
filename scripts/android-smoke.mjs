@@ -46,24 +46,31 @@ function dumpScreen() {
   }
 }
 
+/** How many "isn't responding" dialogs of other apps were closed so far. */
+let dialogsClosed = 0
+const TROUBLE = /text="([^"]*(?:isn't responding|keeps stopping|has stopped))"/
+
 /**
  * What is on the screen, as Android's accessibility tree. It includes the text inside the WebView.
  *
  * A slow emulator sometimes shows "Pixel Launcher isn't responding" (or the same for
- * another system app) on top of everything. That is the emulator, not this app, so
- * "Wait" is pressed and the screen is read again. If the app that hangs is this one,
- * the test fails.
+ * another system app) on top of everything, and the dialog takes the typing meant
+ * for the app. That is the emulator, not this app. "Wait" would leave the frozen app
+ * frozen and the dialog would come back, so "Close app" is pressed: Android starts
+ * that app afresh. If the app in trouble is this one, the test fails.
  */
 function readScreen() {
   let xml = dumpScreen()
-  for (let dialogs = 0; dialogs < 3 && xml.includes("isn't responding"); dialogs += 1) {
-    const title = xml.match(/text="([^"]*isn't responding)"/)?.[1] ?? "something isn't responding"
+  for (let dialogs = 0; dialogs < 5; dialogs += 1) {
+    const title = xml.match(TROUBLE)?.[1]
+    if (!title) break
     if (APP_NAMES.some((name) => title.includes(name))) throw new Error(`Android says: ${title}`)
-    console.log(`system dialog: "${title}" - pressing Wait`)
-    const wait = centreOf(xml, (node) => node.includes('text="Wait"'))
-    if (wait) adb('shell', 'input', 'tap', String(wait[0]), String(wait[1]))
+    console.log(`system dialog: "${title}" - closing that app`)
+    dialogsClosed += 1
+    const button = centreOf(xml, (node) => node.includes('text="Close app"')) ?? centreOf(xml, (node) => node.includes('text="Wait"'))
+    if (button) adb('shell', 'input', 'tap', String(button[0]), String(button[1]))
     else adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
-    execFileSync('sleep', ['2'])
+    execFileSync('sleep', ['3'])
     xml = dumpScreen()
   }
   return xml
@@ -124,6 +131,10 @@ async function typeText(text) {
     const got = inputText(xml)
     if (got === text) return xml
     console.log(`typing try ${attempt}: the field holds "${got ?? '(no field)'}", not "${text}"`)
+    // A dialog may have taken the focus away: press the field again.
+    const field = centreOf(xml, (node) => node.includes('class="android.widget.EditText"'))
+    if (field) adb('shell', 'input', 'tap', String(field[0]), String(field[1]))
+    await sleep(1500)
     // Move to the end, then delete more letters than the field can hold.
     adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
     adb('shell', 'input', 'keyevent', ...Array(40).fill('KEYCODE_DEL'))
@@ -192,6 +203,16 @@ async function openApp(texts, seconds) {
 }
 
 try {
+  // A fresh emulator is still busy for a while after it reports that it has started.
+  step('Wait for the emulator to settle')
+  for (let quiet = 0, waited = 0; quiet < 3 && waited < 120; waited += 4) {
+    const before = dialogsClosed
+    readScreen()
+    quiet = dialogsClosed === before ? quiet + 1 : 0
+    await sleep(4000)
+  }
+  console.log(`system dialogs closed while waiting: ${dialogsClosed}`)
+
   step('Install')
   console.log(adb('install', '-r', apk).trim())
   console.log(adb('shell', 'dumpsys', 'package', PACKAGE).split('\n').filter((line) => /versionName|versionCode|targetSdk/.test(line)).join('\n'))
