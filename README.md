@@ -33,7 +33,9 @@
 2. Open the downloaded file. If Android asks, allow your browser to install apps.
 3. Tap **Install**.
 
-The app is not on Google Play, so Android shows its usual warning for apps installed from a file. Every release is built from this repository by [GitHub Actions](.github/workflows/release.yml) and signed with the same key, so a newer version installs over the old one and keeps your data.
+The app is not on Google Play, so Android shows its usual warning for apps installed from a file. Every release is built from this repository by [GitHub Actions](.github/workflows/release.yml) and signed with the same key, so a newer version installs over the old one and keeps your data. Before a release is published, the same workflow installs the APK on Android 14 and Android 16 emulators, opens it and creates a shop.
+
+The app draws its screens with **Android System WebView**. If it opens to an empty screen on an old phone, update Android System WebView (or Chrome, on Android 7 to 9) from Google Play: version 111 or newer is needed.
 
 ## How the money is counted
 

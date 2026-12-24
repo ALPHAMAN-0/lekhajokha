@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The dark indigo of the ledger cover, the same as on the web page. -->
+    <color name="cover_deep">#161b47</color>
+</resources>

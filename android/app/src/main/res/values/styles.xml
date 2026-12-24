@@ -13,6 +13,8 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Capacitor paints this colour behind the status bar and the navigation bar. It must be a colour, not a drawable. -->
+        <item name="android:windowBackground">@color/cover_deep</item>
     </style>
 
 

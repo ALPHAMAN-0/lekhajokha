@@ -109,10 +109,15 @@ jobs:
           if-no-files-found: error
 
   smoke:
-    name: Try the APK on an emulator
+    # Android 14 lets an app keep clear of the system bars; Android 16 always draws it behind them.
+    name: Try the APK on an emulator (Android API ${{ matrix.api-level }})
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [34, 36]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -132,7 +137,7 @@ jobs:
       - name: Install the app, open it and create a shop
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -142,7 +147,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: emulator-screenshots
+          name: emulator-screenshots-api${{ matrix.api-level }}
           path: smoke/
           if-no-files-found: warn
 
