@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+// Smoke test for the built APK. The release workflow runs it on an Android
+// emulator before anything is published:
+//
+//   node scripts/android-smoke.mjs <path-to-apk> [output-folder]
+//
+// It installs the app, opens it, and checks that the web app really drew its
+// first screen inside the Android WebView. In a build without the cloud it also
+// creates a shop and checks the home screen, which proves that saving to the
+// on-device database works. Screenshots are written to the output folder.
+
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const [apk, outDir = 'smoke'] = process.argv.slice(2)
+if (!apk) {
+  console.error('usage: node scripts/android-smoke.mjs <path-to-apk> [output-folder]')
+  process.exit(2)
+}
+
+const PACKAGE = 'io.github.alphaman0.lekhajokha'
+const SETUP_TITLE = 'দোকানের নাম দিন' // first screen of a build without the cloud
+const SETUP_BUTTON = 'আমার খাতা খুলুন'
+const WELCOME_TITLE = 'প্রতিটি টাকার হিসাব থাকুক খাতায়' // first screen of a build with accounts
+const HOME_EMPTY = 'এখনো কোনো কাস্টমার নেই'
+
+mkdirSync(outDir, { recursive: true })
+
+const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const step = (message) => console.log(`\n== ${message}`)
+
+function screenshot(name) {
+  writeFileSync(join(outDir, name), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64 * 1024 * 1024 }))
+  console.log(`saved ${name}`)
+}
+
+/** What is on the screen, as Android's accessibility tree. It includes the text inside the WebView. */
+function readScreen() {
+  try {
+    adb('shell', 'uiautomator', 'dump', '/sdcard/window_dump.xml')
+    return adb('exec-out', 'cat', '/sdcard/window_dump.xml')
+  } catch {
+    return '' // the screen was busy; the caller tries again
+  }
+}
+
+async function waitForAny(texts, seconds) {
+  let xml = ''
+  for (let waited = 0; waited < seconds; waited += 2) {
+    xml = readScreen()
+    const found = texts.find((text) => xml.includes(text))
+    if (found) return { found, xml }
+    await sleep(2000)
+  }
+  writeFileSync(join(outDir, 'last-screen.xml'), xml)
+  screenshot('failed.png')
+  throw new Error(`None of these appeared within ${seconds} s: ${texts.join(' | ')}`)
+}
+
+/** The middle of the first element on the screen that passes the test. */
+function centreOf(xml, test) {
+  for (const node of xml.match(/<node [^>]*>/g) ?? []) {
+    if (!test(node)) continue
+    const bounds = node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
+    if (!bounds) continue
+    const [left, top, right, bottom] = bounds.slice(1).map(Number)
+    if (right > left && bottom > top) return [Math.round((left + right) / 2), Math.round((top + bottom) / 2)]
+  }
+  return null
+}
+
+function tap(xml, what, test) {
+  const point = centreOf(xml, test)
+  if (!point) {
+    writeFileSync(join(outDir, 'last-screen.xml'), xml)
+    screenshot('failed.png')
+    throw new Error(`Could not find ${what} on the screen`)
+  }
+  adb('shell', 'input', 'tap', String(point[0]), String(point[1]))
+}
+
+function assertRunning() {
+  const pid = adb('shell', 'pidof', PACKAGE).trim()
+  if (!pid) throw new Error('The app is not running: it closed or crashed')
+  const crashes = adb('logcat', '-d', '-b', 'crash')
+  if (crashes.includes(PACKAGE)) {
+    writeFileSync(join(outDir, 'crash.txt'), crashes)
+    throw new Error('The crash log mentions the app; see crash.txt')
+  }
+}
+
+try {
+  step('Install')
+  console.log(adb('install', '-r', apk).trim())
+  console.log(adb('shell', 'dumpsys', 'package', PACKAGE).split('\n').filter((line) => /versionName|versionCode|targetSdk/.test(line)).join('\n'))
+  console.log('WebView:', adb('shell', 'dumpsys', 'webviewupdate').split('\n').find((line) => /Current WebView package/.test(line))?.trim() ?? 'unknown')
+
+  step('Open the app')
+  adb('logcat', '-c')
+  console.log(adb('shell', 'am', 'start', '-W', '-n', `${PACKAGE}/.MainActivity`).trim())
+
+  step('First screen')
+  const first = await waitForAny([SETUP_TITLE, WELCOME_TITLE], 120)
+  console.log(`saw: ${first.found}`)
+  assertRunning()
+  screenshot('1-first-screen.png')
+
+  if (first.found === SETUP_TITLE) {
+    step('Create a shop')
+    tap(first.xml, 'the shop name field', (node) => node.includes('class="android.widget.EditText"'))
+    await sleep(1500)
+    adb('shell', 'input', 'text', 'SmokeTestShop')
+    await sleep(1500)
+    // The keyboard may have moved things, so look again before pressing the button.
+    const filled = await waitForAny(['SmokeTestShop'], 30)
+    tap(filled.xml, 'the open-khata button', (node) => node.includes(SETUP_BUTTON))
+
+    step('Home screen')
+    await waitForAny([HOME_EMPTY], 60)
+    assertRunning()
+    adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE') // put the keyboard away for the picture
+    await sleep(1500)
+    screenshot('2-home.png')
+
+    step('Close and open again: the shop must still be there')
+    adb('shell', 'am', 'force-stop', PACKAGE)
+    adb('shell', 'am', 'start', '-W', '-n', `${PACKAGE}/.MainActivity`)
+    await waitForAny([HOME_EMPTY], 60)
+    assertRunning()
+    screenshot('3-after-restart.png')
+  } else {
+    console.log('This build has accounts, so the test stops at the welcome screen.')
+  }
+
+  console.log('\nSmoke test passed.')
+} catch (error) {
+  console.error(`\nSmoke test FAILED: ${error instanceof Error ? error.message : error}`)
+  try {
+    writeFileSync(join(outDir, 'logcat.txt'), adb('logcat', '-d', '-t', '2000'))
+  } catch {
+    // The device is gone; there is no log to save.
+  }
+  process.exit(1)
+}
