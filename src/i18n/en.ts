@@ -15,6 +15,8 @@ export const en = {
   edit: 'Edit',
   back: 'Back',
   close: 'Close',
+  clearSearch: 'Clear search',
+  showOlder: 'Show older entries',
   done: 'Done',
   search: 'Search',
   today: 'Today',

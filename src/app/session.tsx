@@ -1,4 +1,5 @@
 import { Dexie } from 'dexie'
+import { isAuthRetryableFetchError } from '@supabase/supabase-js'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cloudEnabled, forgetSavedSession, supabase } from '../cloud/supabase'
 import { adoptDeviceKhata } from '../db/adopt'
@@ -116,28 +117,45 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false
-    void (async () => {
-      let saved = cloudEnabled ? readSavedUser() : LOCAL_USER
-      if (supabase) {
-        // Opening the link in a confirmation email lands here already logged in.
-        const { data } = await supabase.auth.getSession()
-        const sessionUser = data.session?.user
-        if (sessionUser && (!saved || saved.id !== sessionUser.id)) {
-          saved = { id: sessionUser.id, email: sessionUser.email ?? '' }
-          writeSavedUser(saved)
-        }
-        if (saved && !sessionUser) setNeedsLogin(true)
-      }
-      if (cancelled) return
-      if (!saved) {
-        setStatus('signedOut')
-        return
-      }
+    const open = async (next: SessionUser) => {
       try {
-        await activate(saved)
+        await activate(next)
       } catch {
         if (!cancelled) setStatus('signedOut')
       }
+    }
+    void (async () => {
+      const saved = cloudEnabled ? readSavedUser() : LOCAL_USER
+      if (saved) {
+        // The khata on this device opens at once. Checking the login can wait for the
+        // network for a long time when the phone is offline, so it never holds this up.
+        await open(saved)
+        if (!supabase || cancelled) return
+        void supabase.auth.getSession().then(({ data, error }) => {
+          if (cancelled) return
+          const sessionUser = data.session?.user
+          if (sessionUser && sessionUser.id !== saved.id) {
+            // Another account logged in on this device, through the link in its confirmation email.
+            const next = { id: sessionUser.id, email: sessionUser.email ?? '' }
+            writeSavedUser(next)
+            void open(next)
+          } else if (!sessionUser && !isAuthRetryableFetchError(error)) {
+            // No network is not an expired login: the login is kept and tried again later.
+            setNeedsLogin(true)
+          }
+        }, () => undefined)
+        return
+      }
+      // Nobody is saved on this device. Opening the link in a confirmation email lands here already logged in.
+      const sessionUser = supabase ? (await supabase.auth.getSession()).data.session?.user : undefined
+      if (cancelled) return
+      if (!sessionUser) {
+        setStatus('signedOut')
+        return
+      }
+      const next = { id: sessionUser.id, email: sessionUser.email ?? '' }
+      writeSavedUser(next)
+      await open(next)
     })()
     return () => {
       cancelled = true

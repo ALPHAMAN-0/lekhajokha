@@ -9,7 +9,7 @@ import { toLatinDigits } from '../../domain/money'
 import type { Party, PartyType } from '../../domain/types'
 import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
-import { Avatar, cx, Empty, Segmented, stagger } from '../../ui/kit'
+import { Avatar, cx, Empty, Segmented, stagger, usePageTitle } from '../../ui/kit'
 
 /** The word under a balance: due, advance, you owe or settled. */
 function balanceLabel(type: PartyType, balance: number): DictKey {
@@ -21,6 +21,7 @@ function balanceLabel(type: PartyType, balance: number): DictKey {
 export function KhataHome() {
   const { t, money, num, day } = useI18n()
   const { shop } = useKhata()
+  usePageTitle(shop.name)
   const parties = useParties()
   const entries = useLedgerEntries()
   const balances = useBalances(entries)
@@ -85,11 +86,11 @@ export function KhataHome() {
         <section className="ledger-page animate-rise grid grid-cols-2" aria-label={`${t('willGet')} / ${t('willGive')}`}>
           <div className="px-4 py-4">
             <p className="font-display font-semibold text-ink-soft">{t('willGet')}</p>
-            <p className="figure mt-0.5 truncate text-[1.9rem] leading-tight text-due">{money(totals.receivable)}</p>
+            <p className="figure mt-0.5 text-[clamp(1.35rem,7.4vw,1.9rem)] leading-tight break-all text-due">{money(totals.receivable)}</p>
           </div>
           <div className="border-l border-rule px-4 py-4">
             <p className="font-display font-semibold text-ink-soft">{t('willGive')}</p>
-            <p className="figure mt-0.5 truncate text-[1.9rem] leading-tight text-paid">{money(totals.payable)}</p>
+            <p className="figure mt-0.5 text-[clamp(1.35rem,7.4vw,1.9rem)] leading-tight break-all text-paid">{money(totals.payable)}</p>
           </div>
         </section>
 
@@ -119,9 +120,9 @@ export function KhataHome() {
             {query !== '' && (
               <button
                 type="button"
-                aria-label={t('close')}
+                aria-label={t('clearSearch')}
                 onClick={() => setQuery('')}
-                className="absolute top-1/2 right-1.5 grid size-10 -translate-y-1/2 place-items-center rounded-full text-ink-mute"
+                className="absolute top-1/2 right-1 grid size-11 -translate-y-1/2 place-items-center rounded-full text-ink-mute"
               >
                 <X className="size-5" aria-hidden />
               </button>
@@ -145,7 +146,10 @@ export function KhataHome() {
           />
         )}
 
-        {!loading && visible.length === 0 && query !== '' && <p className="py-10 text-center text-ink-soft">{t('noMatch', { query })}</p>}
+        {/* Always in the page, so a screen reader hears it when a search finds nothing. */}
+        <p role="status" className={cx('text-center text-ink-soft', !loading && visible.length === 0 && query !== '' && 'py-10')}>
+          {!loading && visible.length === 0 && query !== '' ? t('noMatch', { query }) : ''}
+        </p>
 
         {visible.length > 0 && (
           <ul className="ledger-page ruled mt-3">

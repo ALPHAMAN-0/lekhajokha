@@ -10,7 +10,7 @@ import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
 import { safeFileName } from '../../platform/files'
 import { callPhone, canShare, copyText, internationalPhone, openSms, openWhatsApp, shareText } from '../../platform/share'
-import { ActionBar, Avatar, Button, cx, Empty, IconButton, Page, Sheet, stagger, TopBar } from '../../ui/kit'
+import { ActionBar, AmountCell, Avatar, Button, cx, Empty, IconButton, Page, Sheet, stagger, TopBar } from '../../ui/kit'
 import { useToast } from '../../ui/toast'
 import { SheetFooter, SheetHeader, usePdfExport } from '../reports/pdf'
 
@@ -19,6 +19,16 @@ function balanceCaption(party: Party, balance: number): DictKey {
   if (party.type === 'customer') return balance > 0 ? 'customerWillGive' : 'customerAdvance'
   return balance < 0 ? 'supplierWillGet' : 'supplierAdvance'
 }
+
+/** One word for which way a balance points, so the meaning does not rest on colour alone. */
+function balanceWord(party: Party, balance: number): DictKey | null {
+  if (balance === 0) return null
+  if (party.type === 'customer') return balance > 0 ? 'due' : 'advance'
+  return balance < 0 ? 'youOwe' : 'advance'
+}
+
+/** How many entries are drawn at first. A long khata shows the rest on request, to stay quick on a slow phone. */
+const FIRST_ROWS = 200
 
 export function PartyPage() {
   const { partyId } = useParams()
@@ -29,6 +39,8 @@ export function PartyPage() {
   const party = useParty(partyId)
   const entries = usePartyEntries(partyId)
   const [reminding, setReminding] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [limit, setLimit] = useState(FIRST_ROWS)
   const { exportPdf, busy: pdfBusy, portal } = usePdfExport()
 
   const rows = useMemo(() => withRunningBalance(entries ?? []), [entries])
@@ -37,13 +49,13 @@ export function PartyPage() {
   /** Newest day first, and inside a day the newest entry first. */
   const groups = useMemo(() => {
     const byDay = new Map<string, EntryWithBalance[]>()
-    for (const row of [...rows].reverse()) {
+    for (const row of [...rows].reverse().slice(0, limit)) {
       const list = byDay.get(row.entry.entry_date) ?? []
       list.push(row)
       byDay.set(row.entry.entry_date, list)
     }
     return [...byDay.entries()]
-  }, [rows])
+  }, [rows, limit])
 
   if (party === undefined || entries === undefined) return null
   if (party === null) return <Navigate to="/" replace />
@@ -83,7 +95,7 @@ export function PartyPage() {
             <Avatar name={party.name} className="size-14 text-2xl" />
             <div className="min-w-0">
               <p className="font-display font-semibold text-ink-soft">{t(balanceCaption(party, balance))}</p>
-              <p className={cx('figure truncate text-[2.5rem] leading-none', tone)}>{money(balance)}</p>
+              <p className={cx('figure text-[clamp(1.7rem,9.6vw,2.5rem)] leading-none break-all', tone)}>{money(balance)}</p>
             </div>
           </div>
           {party.note && <p className="mt-3 border-t border-rule pt-3 text-[0.92rem] text-ink-soft">{party.note}</p>}
@@ -104,7 +116,7 @@ export function PartyPage() {
           <Empty title={t('noEntries')} body={t('noEntriesBody')} />
         ) : (
           <section className="ledger-page with-margin mt-4" aria-label={t('entries')}>
-            <div className="grid grid-cols-[1fr_5.5rem_5.5rem] border-b-2 border-rule bg-paper-deep/60 py-2 pr-3 pl-8 font-display text-[0.85rem] font-semibold text-ink-soft sm:grid-cols-[1fr_7rem_7rem]">
+            <div aria-hidden className="ledger-cols border-b-2 border-rule bg-paper-deep/60 py-2 pr-3 pl-8 font-display text-[0.85rem] font-semibold text-ink-soft">
               <span>{t('particulars')}</span>
               <span className="text-right text-due">{t('gave')}</span>
               <span className="text-right text-paid">{t('got')}</span>
@@ -119,10 +131,10 @@ export function PartyPage() {
                     <li key={entry.id}>
                       <Link
                         to={`/party/${party.id}/entry/${entry.id}`}
-                        className="grid min-h-14 grid-cols-[1fr_5.5rem_5.5rem] items-center py-2 pr-3 pl-8 hover:bg-paper/70 active:bg-paper-deep sm:grid-cols-[1fr_7rem_7rem]"
+                        className="ledger-cols min-h-14 py-2 pr-3 pl-8 hover:bg-paper/70 active:bg-paper-deep"
                       >
                         <span className="min-w-0">
-                          <span className="block truncate font-medium">
+                          <span className="line-clamp-2 font-medium break-words">
                             {entry.note ||
                               t(
                                 entry.direction === 'gave'
@@ -132,17 +144,29 @@ export function PartyPage() {
                           </span>
                           <span className="block text-[0.78rem] text-ink-mute">
                             {t('balance')} {money(after)}
+                            {balanceWord(party, after) && ` · ${t(balanceWord(party, after) as DictKey)}`}
                             {entry._err && <span className="ml-2 font-semibold text-due">!</span>}
                           </span>
                         </span>
-                        <span className="figure text-right text-[1.1rem] text-due">{entry.direction === 'gave' ? amount(entry.amount_poisha) : ''}</span>
-                        <span className="figure text-right text-[1.1rem] text-paid">{entry.direction === 'got' ? amount(entry.amount_poisha) : ''}</span>
+                        <AmountCell show={entry.direction === 'gave'} name={t('gave')} tone="due">
+                          {amount(entry.amount_poisha)}
+                        </AmountCell>
+                        <AmountCell show={entry.direction === 'got'} name={t('got')} tone="paid">
+                          {amount(entry.amount_poisha)}
+                        </AmountCell>
                       </Link>
                     </li>
                   ))}
                 </ul>
               </div>
             ))}
+            {rows.length > limit && (
+              <div className="p-3">
+                <Button variant="line" block onClick={() => setLimit((count) => count + FIRST_ROWS)}>
+                  {t('showOlder')}
+                </Button>
+              </div>
+            )}
           </section>
         )}
       </Page>
@@ -164,7 +188,14 @@ export function PartyPage() {
         </Link>
       </ActionBar>
 
-      <Sheet open={reminding} onClose={() => setReminding(false)} title={t('reminderTitle')}>
+      <Sheet
+        open={reminding}
+        onClose={() => {
+          setReminding(false)
+          setCopied(false)
+        }}
+        title={t('reminderTitle')}
+      >
         <p className="ledger-page p-4 text-ink">{message}</p>
         <div className="mt-4 grid grid-cols-2 gap-3">
           {internationalPhone(party.phone) && (
@@ -185,13 +216,15 @@ export function PartyPage() {
           <Button
             variant="line"
             icon={<Copy className="size-5" aria-hidden />}
-            onClick={async () => {
-              if (await copyText(message)) toast(t('copied'))
-            }}
+            onClick={async () => setCopied(await copyText(message))}
           >
             {t('copyText')}
           </Button>
         </div>
+        {/* Said here, inside the sheet: a message behind an open sheet cannot be seen or heard. */}
+        <p role="status" className="mt-3 min-h-6 text-center font-medium text-paid">
+          {copied ? t('copied') : ''}
+        </p>
       </Sheet>
 
       {portal}

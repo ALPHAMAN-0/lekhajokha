@@ -1,16 +1,21 @@
 import { ArrowDownLeft, ArrowUpRight, BookOpen } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { SyncChip } from '../../app/AppShell'
 import { useCashEntries, useLedgerEntries, useParties, usePartyMap } from '../../db/hooks'
 import { todayDhaka } from '../../domain/dates'
 import { buildCashRows, cashTotals, type CashRow } from '../../domain/ledger'
 import { useI18n } from '../../i18n'
-import { cx, Empty, stagger } from '../../ui/kit'
+import { AmountCell, Button, cx, Empty, stagger, usePageTitle } from '../../ui/kit'
 import { categoryLabel } from './category'
+
+/** How many rows are drawn at first. A long cash book shows the rest on request, to stay quick on a slow phone. */
+const FIRST_ROWS = 200
 
 export function CashPage() {
   const { t, money, amount, day } = useI18n()
+  const [limit, setLimit] = useState(FIRST_ROWS)
+  usePageTitle(t('cashBook'))
   const cash = useCashEntries()
   const ledger = useLedgerEntries()
   const parties = useParties()
@@ -23,13 +28,13 @@ export function CashPage() {
 
   const groups = useMemo(() => {
     const byDay = new Map<string, CashRow[]>()
-    for (const row of rows) {
+    for (const row of rows.slice(0, limit)) {
       const list = byDay.get(row.date) ?? []
       list.push(row)
       byDay.set(row.date, list)
     }
     return [...byDay.entries()]
-  }, [rows])
+  }, [rows, limit])
 
   const loading = cash === undefined || ledger === undefined || parties === undefined
 
@@ -39,7 +44,7 @@ export function CashPage() {
         <div className="mx-auto flex w-full max-w-3xl items-start justify-between gap-3 px-5 pt-5">
           <div className="min-w-0">
             <h1 className="font-display text-[1.05rem] font-semibold text-white/80">{t('cashInHand')}</h1>
-            <p className={cx('figure truncate text-[2.6rem] leading-tight', all.net < 0 ? 'text-[#ffb4a8]' : 'foil')}>
+            <p className={cx('figure text-[clamp(1.8rem,10vw,2.6rem)] leading-tight break-all', all.net < 0 ? 'text-[#ffb4a8]' : 'foil')}>
               {all.net < 0 && '−'}
               {money(all.net)}
             </p>
@@ -57,14 +62,14 @@ export function CashPage() {
               <ArrowDownLeft className="size-4 text-paid" aria-hidden />
               {t('todayIn')}
             </p>
-            <p className="figure mt-0.5 truncate text-[1.7rem] leading-tight text-paid">{money(todayTotals.in)}</p>
+            <p className="figure mt-0.5 text-[clamp(1.25rem,6.6vw,1.7rem)] leading-tight break-all text-paid">{money(todayTotals.in)}</p>
           </div>
           <div className="border-l border-rule px-4 py-4">
             <p className="flex items-center gap-1.5 font-display font-semibold text-ink-soft">
               <ArrowUpRight className="size-4 text-due" aria-hidden />
               {t('todayOut')}
             </p>
-            <p className="figure mt-0.5 truncate text-[1.7rem] leading-tight text-due">{money(todayTotals.out)}</p>
+            <p className="figure mt-0.5 text-[clamp(1.25rem,6.6vw,1.7rem)] leading-tight break-all text-due">{money(todayTotals.out)}</p>
           </div>
         </section>
 
@@ -72,7 +77,7 @@ export function CashPage() {
 
         {rows.length > 0 && (
           <section className="ledger-page with-margin mt-4 mb-24" aria-label={t('cashBook')}>
-            <div className="grid grid-cols-[1fr_5.5rem_5.5rem] border-b-2 border-rule bg-paper-deep/60 py-2 pr-3 pl-8 font-display text-[0.85rem] font-semibold text-ink-soft sm:grid-cols-[1fr_7rem_7rem]">
+            <div aria-hidden className="ledger-cols border-b-2 border-rule bg-paper-deep/60 py-2 pr-3 pl-8 font-display text-[0.85rem] font-semibold text-ink-soft">
               <span>{t('particulars')}</span>
               <span className="text-right text-paid">{t('cashIn')}</span>
               <span className="text-right text-due">{t('cashOut')}</span>
@@ -87,24 +92,35 @@ export function CashPage() {
                     <li key={row.key}>
                       <Link
                         to={row.source === 'cash' ? `/cash/${row.entryId}` : `/party/${row.partyId}`}
-                        className="grid min-h-14 grid-cols-[1fr_5.5rem_5.5rem] items-center py-2 pr-3 pl-8 hover:bg-paper/70 active:bg-paper-deep sm:grid-cols-[1fr_7rem_7rem]"
+                        className="ledger-cols min-h-14 py-2 pr-3 pl-8 hover:bg-paper/70 active:bg-paper-deep"
                       >
                         <span className="min-w-0">
-                          <span className="block truncate font-medium">{row.partyName ?? (row.note || categoryLabel(t, row.category))}</span>
+                          <span className="line-clamp-2 font-medium break-words">{row.partyName ?? (row.note || categoryLabel(t, row.category))}</span>
                           <span className="flex items-center gap-1 truncate text-[0.78rem] text-ink-mute">
-                            {row.source === 'ledger' && <BookOpen className="size-3.5 shrink-0" aria-label={t('fromKhata')} />}
+                            {row.source === 'ledger' && <BookOpen className="size-3.5 shrink-0" role="img" aria-label={t('fromKhata')} />}
                             {row.source === 'ledger' ? categoryLabel(t, row.category) : row.note ? categoryLabel(t, row.category) : ' '}
                             {row.source === 'ledger' && row.note ? ` · ${row.note}` : ''}
                           </span>
                         </span>
-                        <span className="figure text-right text-[1.1rem] text-paid">{row.direction === 'in' ? amount(row.amount_poisha) : ''}</span>
-                        <span className="figure text-right text-[1.1rem] text-due">{row.direction === 'out' ? amount(row.amount_poisha) : ''}</span>
+                        <AmountCell show={row.direction === 'in'} name={t('cashIn')} tone="paid">
+                          {amount(row.amount_poisha)}
+                        </AmountCell>
+                        <AmountCell show={row.direction === 'out'} name={t('cashOut')} tone="due">
+                          {amount(row.amount_poisha)}
+                        </AmountCell>
                       </Link>
                     </li>
                   ))}
                 </ul>
               </div>
             ))}
+            {rows.length > limit && (
+              <div className="p-3">
+                <Button variant="line" block onClick={() => setLimit((count) => count + FIRST_ROWS)}>
+                  {t('showOlder')}
+                </Button>
+              </div>
+            )}
           </section>
         )}
       </div>

@@ -10,7 +10,7 @@ import { CASH_IN_CATEGORIES, CASH_OUT_CATEGORIES, type CashDirection, type CashE
 import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
 import { AmountDisplay, AmountPad, expressionToPoisha } from '../../ui/AmountPad'
-import { ActionBar, Button, Confirm, cx, Field, IconButton, Page, Segmented, TopBar, useGoBack } from '../../ui/kit'
+import { ActionBar, Button, Confirm, cx, errorProps, Field, IconButton, Page, Segmented, TopBar, useGoBack } from '../../ui/kit'
 import { useToast } from '../../ui/toast'
 import { categoryLabel } from './category'
 
@@ -75,9 +75,14 @@ function CashFormInner({ entry, initialDirection }: { entry: CashEntry | null; i
   const remove = async () => {
     if (!entry) return
     setBusy(true)
-    await deleteCashEntry(db, entry)
-    toast(t('deleted'))
-    leave()
+    try {
+      await deleteCashEntry(db, entry)
+      toast(t('deleted'))
+      leave()
+    } catch {
+      toast(t('errGeneric'), 'error')
+      setBusy(false)
+    }
   }
 
   return (
@@ -105,19 +110,18 @@ function CashFormInner({ entry, initialDirection }: { entry: CashEntry | null; i
         />
         <AmountDisplay expression={expression} tone={direction === 'in' ? 'paid' : 'due'} label={categoryLabel(t, category)} />
         {error && (
-          <p role="alert" className="rounded-xl bg-due-wash px-4 py-2.5 font-medium text-due">
+          <p id={`${dateId}-error`} role="alert" className="rounded-xl bg-due-wash px-4 py-2.5 font-medium text-due">
             {t(error)}
           </p>
         )}
-        <div role="radiogroup" aria-label={t('category')} className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 py-1">
+        <div role="group" aria-label={t('category')} className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 py-1">
           {categories.map((item) => {
             const active = item === category
             return (
               <button
                 key={item}
                 type="button"
-                role="radio"
-                aria-checked={active}
+                aria-pressed={active}
                 onClick={() => setCategory(item)}
                 className={cx(
                   'press min-h-11 shrink-0 rounded-full border-[1.5px] px-4 font-display font-semibold',
@@ -131,7 +135,7 @@ function CashFormInner({ entry, initialDirection }: { entry: CashEntry | null; i
         </div>
         <div className="grid grid-cols-[9.5rem_1fr] gap-3">
           <Field label={t('date')} htmlFor={dateId}>
-            <input id={dateId} className="field px-2.5" type="date" min={FIRST_DAY} max={today} value={date} onChange={(event) => setDate(event.target.value)} />
+            <input id={dateId} className="field px-2.5" type="date" min={FIRST_DAY} max={today} value={date} onChange={(event) => setDate(event.target.value)} {...errorProps(dateId, error === 'errDate')} />
           </Field>
           <Field label={t('noteForEntry')} htmlFor={noteId}>
             <input

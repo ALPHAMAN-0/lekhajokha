@@ -8,7 +8,7 @@ import { buildReport, type ReportSummary } from '../../domain/ledger'
 import type { Party, Shop } from '../../domain/types'
 import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
-import { Avatar, Button, cx, Field } from '../../ui/kit'
+import { AmountCell, Avatar, Button, cx, Field, usePageTitle } from '../../ui/kit'
 import { SheetFooter, SheetHeader, usePdfExport } from './pdf'
 
 const PRESETS: { value: RangePreset; label: DictKey }[] = [
@@ -26,6 +26,7 @@ interface Owed {
 
 export function ReportsPage() {
   const { t, money, amount, day } = useI18n()
+  usePageTitle(t('reports'))
   const { shop } = useKhata()
   const cash = useCashEntries()
   const ledger = useLedgerEntries()
@@ -86,15 +87,14 @@ export function ReportsPage() {
       </header>
 
       <main className="mx-auto w-full max-w-3xl px-4 pt-4">
-        <div role="radiogroup" aria-label={t('reports')} className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+        <div role="group" aria-label={t('reports')} className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
           {PRESETS.map((item) => {
             const active = item.value === preset
             return (
               <button
                 key={item.value}
                 type="button"
-                role="radio"
-                aria-checked={active}
+                aria-pressed={active}
                 onClick={() => setPreset(item.value)}
                 className={cx(
                   'press min-h-11 shrink-0 rounded-full border-[1.5px] px-4 font-display font-semibold',
@@ -150,17 +150,21 @@ export function ReportsPage() {
           <p className="ledger-page px-4 py-6 text-center text-ink-soft">{t('noActivity')}</p>
         ) : (
           <section className="ledger-page with-margin">
-            <div className="grid grid-cols-[1fr_6rem_6rem] border-b-2 border-rule bg-paper-deep/60 py-2 pr-3 pl-8 font-display text-[0.85rem] font-semibold text-ink-soft">
+            <div aria-hidden className="ledger-cols border-b-2 border-rule bg-paper-deep/60 py-2 pr-3 pl-8 font-display text-[0.85rem] font-semibold text-ink-soft">
               <span>{t('date')}</span>
               <span className="text-right text-paid">{t('cashIn')}</span>
               <span className="text-right text-due">{t('cashOut')}</span>
             </div>
             <ul className="ruled">
               {report.days.map((row) => (
-                <li key={row.date} className="grid min-h-12 grid-cols-[1fr_6rem_6rem] items-center py-2 pr-3 pl-8">
+                <li key={row.date} className="ledger-cols min-h-12 py-2 pr-3 pl-8">
                   <span className="font-medium">{row.date === today ? t('today') : day(row.date)}</span>
-                  <span className="figure text-right text-paid">{row.in ? amount(row.in) : ''}</span>
-                  <span className="figure text-right text-due">{row.out ? amount(row.out) : ''}</span>
+                  <AmountCell show={row.in > 0} name={t('cashIn')} tone="paid">
+                    {amount(row.in)}
+                  </AmountCell>
+                  <AmountCell show={row.out > 0} name={t('cashOut')} tone="due">
+                    {amount(row.out)}
+                  </AmountCell>
                 </li>
               ))}
             </ul>

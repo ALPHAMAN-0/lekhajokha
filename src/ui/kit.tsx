@@ -107,10 +107,20 @@ interface TopBarProps {
   hideBack?: boolean
 }
 
+/** Names the screen in the browser tab, which is also what a screen reader announces for the page. */
+export function usePageTitle(title: string | null | undefined): void {
+  const { t } = useI18n()
+  const app = t('appName')
+  useEffect(() => {
+    if (title) document.title = `${title} · ${app}`
+  }, [title, app])
+}
+
 /** The strip of ledger cover at the top of an inner page. */
 export function TopBar({ title, subtitle, fallback = '/', actions, hideBack }: TopBarProps) {
   const { t } = useI18n()
   const goBack = useGoBack(fallback)
+  usePageTitle(typeof title === 'string' ? title : null)
   return (
     <header className="cloth safe-top sticky top-0 z-30 shadow-[0_2px_0_rgb(22_27_71/0.5)]">
       <div className="mx-auto flex h-16 w-full max-w-3xl items-center gap-1 px-2">
@@ -213,18 +223,20 @@ interface SegmentedProps<T extends string> {
   className?: string
 }
 
-/** A row of choices where exactly one is picked, like tabs cut into the edge of a ledger. */
+/**
+ * A row of choices where exactly one is picked, like tabs cut into the edge of a ledger.
+ * Each choice is a plain toggle button, so Tab and Enter or Space work as people expect.
+ */
 export function Segmented<T extends string>({ label, value, options, onChange, className }: SegmentedProps<T>) {
   return (
-    <div role="radiogroup" aria-label={label} className={cx('flex gap-1 rounded-2xl bg-paper-deep p-1', className)}>
+    <div role="group" aria-label={label} className={cx('flex gap-1 rounded-2xl bg-paper-deep p-1', className)}>
       {options.map((option) => {
         const active = option.value === value
         return (
           <button
             key={option.value}
             type="button"
-            role="radio"
-            aria-checked={active}
+            aria-pressed={active}
             onClick={() => onChange(option.value)}
             className={cx(
               'press min-h-11 flex-1 rounded-xl px-3 font-display text-[0.95rem] font-semibold transition-colors',
@@ -301,11 +313,39 @@ export function Field({ label, hint, error, children, htmlFor }: FieldProps) {
       </label>
       {children}
       {error && (
-        <p role="alert" className="mt-1.5 text-[0.9rem] font-medium text-due">
+        <p id={`${htmlFor}-error`} role="alert" className="mt-1.5 text-[0.9rem] font-medium text-due">
           {error}
         </p>
       )}
     </div>
+  )
+}
+
+/** Tells a screen reader that an input is wrong and where its message is. Spread it onto the input inside a Field. */
+export function errorProps(id: string, error: unknown): { 'aria-invalid'?: true; 'aria-describedby'?: string } {
+  return error ? { 'aria-invalid': true, 'aria-describedby': `${id}-error` } : {}
+}
+
+interface AmountCellProps {
+  /** False leaves the cell empty: the amount belongs in the other column. */
+  show: boolean
+  /** The column's name. It is read out with the amount, because the heading above the rows is only visual. */
+  name: string
+  tone: 'due' | 'paid'
+  children: ReactNode
+}
+
+/** One amount column of a ledger row. */
+export function AmountCell({ show, name, tone, children }: AmountCellProps) {
+  return (
+    <span className={cx('figure text-right text-[1.1rem] break-all', tone === 'due' ? 'text-due' : 'text-paid')}>
+      {show && (
+        <>
+          <span className="sr-only">{name} </span>
+          {children}
+        </>
+      )}
+    </span>
   )
 }
 

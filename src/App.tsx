@@ -22,8 +22,8 @@ function Screens() {
   if (status === 'signedOut') {
     return (
       <Routes>
-        <Route path="/login" element={<AuthPage mode="login" />} />
-        <Route path="/signup" element={<AuthPage mode="signup" />} />
+        <Route path="/login" element={<AuthPage key="login" mode="login" />} />
+        <Route path="/signup" element={<AuthPage key="signup" mode="signup" />} />
         <Route path="/" element={<Welcome />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

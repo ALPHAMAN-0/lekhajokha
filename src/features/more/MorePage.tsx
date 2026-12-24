@@ -12,7 +12,7 @@ import type { DictKey } from '../../i18n/en'
 import { pickTextFile, safeFileName, saveFile } from '../../platform/files'
 import { isPlausiblePhone } from '../../platform/share'
 import { requestSync, useSyncState } from '../../sync/scheduler'
-import { Button, Confirm, cx, Field, Segmented, Sheet } from '../../ui/kit'
+import { Button, Confirm, cx, errorProps, Field, Segmented, Sheet, usePageTitle } from '../../ui/kit'
 import { useToast } from '../../ui/toast'
 
 /** Re-renders now and then so "2 min ago" stays true. */
@@ -36,6 +36,7 @@ function Card({ title, children, className }: { title: string; children: ReactNo
 
 export function MorePage() {
   const { t, lang, setLang, num, day } = useI18n()
+  usePageTitle(t('more'))
   const { cloud, user, needsLogin, saveShop, signOut, signIn } = useSession()
   const { db, shop } = useKhata()
   const toast = useToast()
@@ -150,8 +151,8 @@ export function MorePage() {
               value={lang}
               onChange={setLang}
               options={[
-                { value: 'bn', label: 'বাংলা' },
-                { value: 'en', label: 'English' },
+                { value: 'bn', label: <span lang="bn">বাংলা</span> },
+                { value: 'en', label: <span lang="en">English</span> },
               ]}
             />
           </div>
@@ -161,7 +162,7 @@ export function MorePage() {
           <div className="p-4">
             {cloud && (
               <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
+                <div className="min-w-0" role="status">
                   <p className="font-display text-lg font-semibold">
                     {sync.running ? t('syncing') : pending > 0 ? t('syncPending', { count: num(pending) }) : t('syncAllSaved')}
                   </p>
@@ -301,14 +302,19 @@ function ShopForm({ name, phone, onSave, onClose }: Omit<ShopSheetProps, 'open'>
   const toast = useToast()
   const [nextName, setNextName] = useState(name)
   const [nextPhone, setNextPhone] = useState(phone)
-  const [error, setError] = useState<DictKey | null>(null)
+  const [nameError, setNameError] = useState<DictKey | null>(null)
+  const [phoneError, setPhoneError] = useState<DictKey | null>(null)
   const nameId = useId()
   const phoneId = useId()
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (nextName.trim() === '') return setError('errShopName')
-    if (!isPlausiblePhone(nextPhone)) return setError('errPhone')
+    // Each message sits under the field it is about.
+    const badName = nextName.trim() === ''
+    const badPhone = !isPlausiblePhone(nextPhone)
+    setNameError(badName ? 'errShopName' : null)
+    setPhoneError(badPhone ? 'errPhone' : null)
+    if (badName || badPhone) return
     await onSave({ name: nextName, phone: nextPhone })
     toast(t('saved'))
     onClose()
@@ -316,11 +322,11 @@ function ShopForm({ name, phone, onSave, onClose }: Omit<ShopSheetProps, 'open'>
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
-      <Field label={t('shopName')} htmlFor={nameId}>
-        <input id={nameId} className="field" maxLength={80} value={nextName} onChange={(event) => setNextName(event.target.value)} />
+      <Field label={t('shopName')} htmlFor={nameId} error={nameError ? t(nameError) : null}>
+        <input id={nameId} className="field" maxLength={80} autoComplete="organization" value={nextName} onChange={(event) => setNextName(event.target.value)} {...errorProps(nameId, nameError)} />
       </Field>
-      <Field label={t('shopPhone')} hint={t('optional')} htmlFor={phoneId} error={error ? t(error) : null}>
-        <input id={phoneId} className="field" type="tel" inputMode="tel" maxLength={20} value={nextPhone} onChange={(event) => setNextPhone(event.target.value)} />
+      <Field label={t('shopPhone')} hint={t('optional')} htmlFor={phoneId} error={phoneError ? t(phoneError) : null}>
+        <input id={phoneId} className="field" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} value={nextPhone} onChange={(event) => setNextPhone(event.target.value)} {...errorProps(phoneId, phoneError)} />
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Button variant="line" onClick={onClose}>

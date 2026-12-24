@@ -13,9 +13,11 @@
   --color-paper-deep: #efe6d2;
   --color-sheet: #fdfaf2;
   --color-rule: #dccfb1;
+  /* The edge of an input. Darker than a ruled line, so the box itself can be seen. */
+  --color-field: #8a7d5c;
   --color-ink: #1b2147;
   --color-ink-soft: #4a4f73;
-  --color-ink-mute: #666988;
+  --color-ink-mute: #5e6180;
   --color-cover: #232b6b;
   --color-cover-deep: #161b47;
   --color-cover-line: #3a4390;
@@ -78,13 +80,15 @@
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
     background: var(--color-cover-deep);
+    /* Keeps a focused row clear of the buttons pinned to the bottom of the screen. */
+    scroll-padding-bottom: 9rem;
   }
 
   body {
     margin: 0;
     min-height: 100dvh;
     font-family: var(--font-body);
-    font-size: 16px;
+    font-size: 100%;
     line-height: 1.5;
     color: var(--color-ink);
     background-color: var(--color-paper);
@@ -116,10 +120,14 @@
     touch-action: manipulation;
   }
 
+  /* Indigo on paper, gold on the indigo cover: the ring is clear on both. */
   :focus-visible {
-    outline: 3px solid var(--color-gold);
+    outline: 3px solid var(--color-cover);
     outline-offset: 2px;
     border-radius: 6px;
+  }
+  .cloth :focus-visible {
+    outline-color: var(--color-gold);
   }
 
   ::selection {
@@ -208,6 +216,31 @@
   .ruled > * + * {
     border-top: 1px solid var(--color-rule);
   }
+  /* A page clips what sticks out of it, so the focus ring of a row is drawn inside the row. */
+  .ledger-page :is(a, button):focus-visible {
+    outline-offset: -3px;
+  }
+  /* Drawn inside a dark button, the ring has to be light to be seen. */
+  .ledger-page :is(.bg-cover, .bg-due, .bg-paid):focus-visible {
+    outline-color: #fff;
+  }
+
+  /* The three columns of a ledger row: what it was, then the two amount columns. */
+  .ledger-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 5.5rem 5.5rem;
+    align-items: center;
+  }
+  @media (max-width: 359px) {
+    .ledger-cols {
+      grid-template-columns: minmax(0, 1fr) 4.4rem 4.4rem;
+    }
+  }
+  @media (min-width: 640px) {
+    .ledger-cols {
+      grid-template-columns: minmax(0, 1fr) 7rem 7rem;
+    }
+  }
 
   /* Date headings look like a rubber stamp pressed on the page. */
   .stamp {
@@ -228,7 +261,7 @@
     width: 100%;
     min-height: 52px;
     padding: 12px 14px;
-    border: 1.5px solid var(--color-rule);
+    border: 1.5px solid var(--color-field);
     border-radius: 12px;
     background: var(--color-sheet);
     transition:
@@ -237,12 +270,12 @@
   }
   .field::placeholder {
     color: var(--color-ink-mute);
-    opacity: 0.75;
+    opacity: 1;
   }
   .field:focus {
     outline: none;
     border-color: var(--color-cover);
-    box-shadow: 0 0 0 3px rgb(35 43 107 / 0.16);
+    box-shadow: 0 0 0 3px rgb(35 43 107 / 0.3);
   }
 
   .press {
@@ -274,9 +307,12 @@
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  ::backdrop {
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
+    /* A spinner that turns forever would flicker at this speed. */
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
@@ -287,6 +323,7 @@
   left: -10000px;
   top: 0;
   width: 794px;
+  /* The top and bottom padding is the page margin: keep it the same as MARGIN in platform/pdf.ts. */
   padding: 40px 44px;
   background: #fff;
   color: #1b2147;

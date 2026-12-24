@@ -11,7 +11,7 @@ import type { LedgerDirection, LedgerEntry, Party } from '../../domain/types'
 import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
 import { AmountDisplay, AmountPad, expressionToPoisha } from '../../ui/AmountPad'
-import { ActionBar, Button, Confirm, Field, IconButton, Page, Segmented, TopBar, useGoBack } from '../../ui/kit'
+import { ActionBar, Button, Confirm, errorProps, Field, IconButton, Page, Segmented, TopBar, useGoBack } from '../../ui/kit'
 import { useToast } from '../../ui/toast'
 
 export function EntryForm() {
@@ -85,9 +85,14 @@ function EntryFormInner({ party, entry, initialDirection }: InnerProps) {
   const remove = async () => {
     if (!entry) return
     setBusy(true)
-    await deleteLedgerEntry(db, entry)
-    toast(t('deleted'))
-    leave()
+    try {
+      await deleteLedgerEntry(db, entry)
+      toast(t('deleted'))
+      leave()
+    } catch {
+      toast(t('errGeneric'), 'error')
+      setBusy(false)
+    }
   }
 
   return (
@@ -116,13 +121,13 @@ function EntryFormInner({ party, entry, initialDirection }: InnerProps) {
         />
         <AmountDisplay expression={expression} tone={direction === 'gave' ? 'due' : 'paid'} label={t(help)} />
         {error && (
-          <p role="alert" className="rounded-xl bg-due-wash px-4 py-2.5 font-medium text-due">
+          <p id={`${dateId}-error`} role="alert" className="rounded-xl bg-due-wash px-4 py-2.5 font-medium text-due">
             {t(error)}
           </p>
         )}
         <div className="grid grid-cols-[9.5rem_1fr] gap-3">
           <Field label={t('date')} htmlFor={dateId}>
-            <input id={dateId} className="field px-2.5" type="date" min={FIRST_DAY} max={today} value={date} onChange={(event) => setDate(event.target.value)} />
+            <input id={dateId} className="field px-2.5" type="date" min={FIRST_DAY} max={today} value={date} onChange={(event) => setDate(event.target.value)} {...errorProps(dateId, error === 'errDate')} />
           </Field>
           <Field label={t('noteForEntry')} htmlFor={noteId}>
             <input

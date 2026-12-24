@@ -101,6 +101,8 @@ export function AmountPad({ value, onChange, onEquals, className }: AmountPadPro
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return
+    // Enter or Space on a key that has focus presses that key; it is not the "equals" shortcut.
+    if (event.target !== event.currentTarget && (event.key === 'Enter' || event.key === ' ')) return
     const typed = event.key.replace(/[০-৯]/, (digit) => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)))
     const key = KEYBOARD[typed] ?? (/^[0-9.+\-*/%]$/.test(typed) ? (typed as CalcKey) : null)
     if (!key) return
@@ -120,7 +122,6 @@ export function AmountPad({ value, onChange, onEquals, className }: AmountPadPro
         <button
           key={item.key}
           type="button"
-          tabIndex={-1}
           aria-label={SPOKEN[item.key]?.[lang] ?? localDigits(item.label, lang)}
           onClick={() => press(item.key)}
           className={cx(

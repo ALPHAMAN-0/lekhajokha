@@ -78,7 +78,7 @@ export function SyncChip({ tone = 'light' }: { tone?: 'light' | 'paper' }) {
       type="button"
       onClick={() => navigate('/more')}
       className={cx(
-        'press inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full px-3 text-[0.8rem] font-medium',
+        'press inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full px-3.5 text-[0.8rem] font-medium',
         tone === 'light' ? 'bg-white/12 text-white hover:bg-white/20' : 'bg-paper-deep text-ink-soft',
         warn && 'bg-gold text-ink hover:bg-gold',
       )}

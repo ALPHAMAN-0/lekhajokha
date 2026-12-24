@@ -5,7 +5,7 @@ import { Logo } from '../../app/AppShell'
 import { useSession } from '../../app/session'
 import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
-import { Button, Field, Page, TopBar } from '../../ui/kit'
+import { Button, Field, Page, TopBar, usePageTitle } from '../../ui/kit'
 
 export function LanguageToggle({ tone = 'light' }: { tone?: 'light' | 'paper' }) {
   const { lang, setLang } = useI18n()
@@ -13,6 +13,8 @@ export function LanguageToggle({ tone = 'light' }: { tone?: 'light' | 'paper' })
     <button
       type="button"
       onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
+      // The button speaks the language it switches to, so it is marked as that language.
+      lang={lang === 'bn' ? 'en' : 'bn'}
       aria-label={lang === 'bn' ? 'Switch to English' : 'বাংলায় দেখুন'}
       className={`press inline-flex min-h-11 items-center gap-2 rounded-full px-4 font-display font-semibold ${
         tone === 'light' ? 'bg-white/12 text-white hover:bg-white/20' : 'bg-paper-deep text-ink'
@@ -26,6 +28,7 @@ export function LanguageToggle({ tone = 'light' }: { tone?: 'light' | 'paper' })
 
 export function Welcome() {
   const { t } = useI18n()
+  usePageTitle(t('welcomeTitle'))
   const navigate = useNavigate()
   const points = [
     { icon: BookOpen, text: t('welcomePoint1') },
@@ -34,7 +37,7 @@ export function Welcome() {
   ]
   return (
     <div className="cloth stitch flex min-h-dvh flex-col">
-      <div className="safe-top mx-auto flex w-full max-w-md flex-1 flex-col px-7 pt-6 pb-8">
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-7 pt-[calc(1.5rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))]">
         <div className="flex justify-end">
           <LanguageToggle />
         </div>
@@ -151,7 +154,6 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
                 type="button"
                 onClick={() => setShow((value) => !value)}
                 aria-label={t(show ? 'hidePassword' : 'showPassword')}
-                aria-pressed={show}
                 className="absolute inset-y-0 right-1 grid w-12 place-items-center rounded-lg text-ink-mute"
               >
                 {show ? <EyeOff className="size-5" aria-hidden /> : <Eye className="size-5" aria-hidden />}
@@ -179,6 +181,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
 
 export function SetupShop() {
   const { t } = useI18n()
+  usePageTitle(t('setupTitle'))
   const { createShop, user } = useSession()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -199,7 +202,7 @@ export function SetupShop() {
 
   return (
     <div className="min-h-dvh">
-      <div className="cloth stitch safe-top px-7 pt-10 pb-14">
+      <div className="cloth stitch px-7 pt-[calc(2.5rem+env(safe-area-inset-top))] pb-14">
         <div className="mx-auto max-w-md">
           <div className="flex items-start justify-between">
             <Logo className="size-14" />

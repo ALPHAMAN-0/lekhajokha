@@ -8,7 +8,7 @@ import type { Party, PartyType } from '../../domain/types'
 import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
 import { isPlausiblePhone } from '../../platform/share'
-import { ActionBar, Button, Confirm, Field, Page, Segmented, TopBar, useGoBack } from '../../ui/kit'
+import { ActionBar, Button, Confirm, errorProps, Field, Page, Segmented, TopBar, useGoBack } from '../../ui/kit'
 import { useToast } from '../../ui/toast'
 
 export function PartyForm() {
@@ -68,9 +68,14 @@ function PartyFormInner({ party, initialType }: { party: Party | null; initialTy
   const remove = async () => {
     if (!party) return
     setBusy(true)
-    await deleteParty(db, party)
-    toast(t('deleted'))
-    navigate(type === 'supplier' ? '/?type=supplier' : '/', { replace: true })
+    try {
+      await deleteParty(db, party)
+      toast(t('deleted'))
+      navigate(type === 'supplier' ? '/?type=supplier' : '/', { replace: true })
+    } catch {
+      toast(t('errGeneric'), 'error')
+      setBusy(false)
+    }
   }
 
   const title = party ? t('editParty') : t(type === 'customer' ? 'newCustomer' : 'newSupplier')
@@ -101,6 +106,7 @@ function PartyFormInner({ party, initialType }: { party: Party | null; initialTy
               placeholder={t('namePlaceholder')}
               value={name}
               onChange={(event) => setName(event.target.value)}
+              {...errorProps(nameId, errors.name)}
             />
           </Field>
           <Field label={t('phone')} hint={t('optional')} htmlFor={phoneId} error={errors.phone ? t(errors.phone) : null}>
@@ -114,6 +120,7 @@ function PartyFormInner({ party, initialType }: { party: Party | null; initialTy
               placeholder={t('phonePlaceholder')}
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
+              {...errorProps(phoneId, errors.phone)}
             />
           </Field>
           <Field label={t('note')} hint={t('optional')} htmlFor={noteId}>

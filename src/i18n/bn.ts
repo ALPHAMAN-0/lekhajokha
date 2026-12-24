@@ -15,6 +15,8 @@ export const bn: Dict = {
   edit: 'এডিট',
   back: 'পেছনে',
   close: 'বন্ধ করুন',
+  clearSearch: 'খোঁজা মুছুন',
+  showOlder: 'আরও পুরোনো এন্ট্রি দেখুন',
   done: 'হয়ে গেছে',
   search: 'খুঁজুন',
   today: 'আজ',
