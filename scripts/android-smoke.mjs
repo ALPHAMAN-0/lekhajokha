@@ -20,6 +20,7 @@ if (!apk) {
 }
 
 const PACKAGE = 'io.github.alphaman0.lekhajokha'
+const APP_NAMES = ['লেখাজোখা', 'Lekhajokha'] // the names Android may show for this app
 const SETUP_TITLE = 'দোকানের নাম দিন' // first screen of a build without the cloud
 const SETUP_BUTTON = 'আমার খাতা খুলুন'
 const WELCOME_TITLE = 'প্রতিটি টাকার হিসাব থাকুক খাতায়' // first screen of a build with accounts
@@ -36,14 +37,36 @@ function screenshot(name) {
   console.log(`saved ${name}`)
 }
 
-/** What is on the screen, as Android's accessibility tree. It includes the text inside the WebView. */
-function readScreen() {
+function dumpScreen() {
   try {
     adb('shell', 'uiautomator', 'dump', '/sdcard/window_dump.xml')
     return adb('exec-out', 'cat', '/sdcard/window_dump.xml')
   } catch {
     return '' // the screen was busy; the caller tries again
   }
+}
+
+/**
+ * What is on the screen, as Android's accessibility tree. It includes the text inside the WebView.
+ *
+ * A slow emulator sometimes shows "Pixel Launcher isn't responding" (or the same for
+ * another system app) on top of everything. That is the emulator, not this app, so
+ * "Wait" is pressed and the screen is read again. If the app that hangs is this one,
+ * the test fails.
+ */
+function readScreen() {
+  let xml = dumpScreen()
+  for (let dialogs = 0; dialogs < 3 && xml.includes("isn't responding"); dialogs += 1) {
+    const title = xml.match(/text="([^"]*isn't responding)"/)?.[1] ?? "something isn't responding"
+    if (APP_NAMES.some((name) => title.includes(name))) throw new Error(`Android says: ${title}`)
+    console.log(`system dialog: "${title}" - pressing Wait`)
+    const wait = centreOf(xml, (node) => node.includes('text="Wait"'))
+    if (wait) adb('shell', 'input', 'tap', String(wait[0]), String(wait[1]))
+    else adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+    execFileSync('sleep', ['2'])
+    xml = dumpScreen()
+  }
+  return xml
 }
 
 async function waitForAny(texts, seconds) {
