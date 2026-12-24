@@ -71,7 +71,7 @@ npm run dev        # http://localhost:5173
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Start the app for development |
-| `npm test` | Run the tests |
+| `npm test` | Run the tests (money and ledger maths, the local database, and the cloud schema's access rules) |
 | `npm run lint` | Check the code with oxlint |
 | `npm run typecheck` | Check the types |
 | `npm run build` | Build the website into `dist/` |
@@ -112,7 +112,7 @@ src/
   ui/          shared buttons, sheets, amount pad
   i18n/        Bangla and English text
   platform/    share, files, PDF, Android bits
-supabase/      database schema and access rules
+supabase/      database schema and access rules, with tests that run them in an in-memory Postgres
 android/       Capacitor Android project
 ```
 

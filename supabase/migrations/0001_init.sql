@@ -1,9 +1,10 @@
 -- Lekhajokha: first schema.
 --
 -- Every shop owner sees only their own shop. Row Level Security enforces that
--- on every table, and the three functions at the end are the only way the app
--- writes ledger data. Changes are numbered per shop (server_seq) so a device
--- can ask "what changed after number N" and never miss a row.
+-- on every table. The app writes ledger data through the three functions at
+-- the end, which add the newest-edit-wins rule and the history of replaced
+-- versions. Changes are numbered per shop (server_seq) so a device can ask
+-- "what changed after number N" and never miss a row.
 
 create schema if not exists private;
 revoke all on schema private from public, anon, authenticated;
@@ -17,9 +18,9 @@ create table public.shops (
   owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   name text not null check (char_length(name) between 1 and 80),
   phone text not null default '' check (char_length(phone) <= 20),
-  created_at timestamptz not null default now(),
+  created_at timestamptz not null default now() check (isfinite(created_at)),
   edited_ms bigint not null default 0,
-  deleted_at timestamptz
+  deleted_at timestamptz check (deleted_at is null or isfinite(deleted_at))
 );
 create index shops_owner_idx on public.shops (owner_id);
 
@@ -37,9 +38,9 @@ create table public.parties (
   name text not null check (char_length(name) between 1 and 80),
   phone text not null default '' check (char_length(phone) <= 20),
   note text not null default '' check (char_length(note) <= 500),
-  created_at timestamptz not null default now(),
+  created_at timestamptz not null default now() check (isfinite(created_at)),
   edited_ms bigint not null check (edited_ms > 0),
-  deleted_at timestamptz,
+  deleted_at timestamptz check (deleted_at is null or isfinite(deleted_at)),
   server_seq bigint not null,
   primary key (shop_id, id)
 );
@@ -51,11 +52,11 @@ create table public.ledger_entries (
   party_id uuid not null,
   direction text not null check (direction in ('gave', 'got')),
   amount_poisha bigint not null check (amount_poisha between 1 and 1000000000000),
-  entry_date date not null,
+  entry_date date not null check (entry_date between date '2000-01-01' and date '2100-12-31'),
   note text not null default '' check (char_length(note) <= 500),
-  created_at timestamptz not null default now(),
+  created_at timestamptz not null default now() check (isfinite(created_at)),
   edited_ms bigint not null check (edited_ms > 0),
-  deleted_at timestamptz,
+  deleted_at timestamptz check (deleted_at is null or isfinite(deleted_at)),
   server_seq bigint not null,
   primary key (shop_id, id),
   -- The party must belong to the same shop. A foreign key is checked without
@@ -72,10 +73,10 @@ create table public.cash_entries (
   amount_poisha bigint not null check (amount_poisha between 1 and 1000000000000),
   category text not null default '' check (char_length(category) <= 40),
   note text not null default '' check (char_length(note) <= 500),
-  entry_date date not null,
-  created_at timestamptz not null default now(),
+  entry_date date not null check (entry_date between date '2000-01-01' and date '2100-12-31'),
+  created_at timestamptz not null default now() check (isfinite(created_at)),
   edited_ms bigint not null check (edited_ms > 0),
-  deleted_at timestamptz,
+  deleted_at timestamptz check (deleted_at is null or isfinite(deleted_at)),
   server_seq bigint not null,
   primary key (shop_id, id)
 );
@@ -124,14 +125,17 @@ create trigger cash_entries_seq before insert or update on public.cash_entries
   for each row execute function private.assign_server_seq();
 
 -- A device with a wrong clock must not be able to stamp an edit in the future
--- and so win every later conflict.
+-- and so win every later conflict. A missing edit time is left missing, so the
+-- not-null rule refuses the row instead of it being treated as "now".
 create function private.clamp_edited_ms()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 begin
-  new.edited_ms := least(new.edited_ms, (extract(epoch from clock_timestamp()) * 1000)::bigint);
+  if new.edited_ms is not null then
+    new.edited_ms := least(new.edited_ms, (extract(epoch from clock_timestamp()) * 1000)::bigint);
+  end if;
   return new;
 end;
 $$;
@@ -199,6 +203,8 @@ revoke all on public.shops, public.parties, public.ledger_entries, public.cash_e
 grant select, insert, update on public.shops, public.parties, public.ledger_entries, public.cash_entries
   to authenticated;
 grant select, insert on public.row_history to authenticated;
+-- The history table's id counter needs no direct access: inserts use it on their own.
+revoke all on sequence public.row_history_id_seq from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Functions the app calls
@@ -295,11 +301,18 @@ begin
 
     begin
       v_id := (v_row ->> 'id')::uuid;
-      v_edited := least((v_row ->> 'edited_ms')::bigint, v_now_ms);
+      v_edited := (v_row ->> 'edited_ms')::bigint;
       v_deleted := (v_row ->> 'deleted_at')::timestamptz;
-      v_created := coalesce((v_row ->> 'created_at')::timestamptz, now());
+      v_created := (v_row ->> 'created_at')::timestamptz;
+      -- Checked before the clamp: least() skips a missing value, which would turn "no edit time" into "now".
       if v_id is null or v_edited is null or v_edited < 1 then
         raise exception 'id and edited_ms are required';
+      end if;
+      v_edited := least(v_edited, v_now_ms);
+      -- The creation time is only for display. A device with a broken clock gets the server's time.
+      if v_created is null or not isfinite(v_created)
+         or v_created < timestamptz '2000-01-01' or v_created > now() + interval '1 day' then
+        v_created := now();
       end if;
 
       if v_table = 'parties' then
@@ -370,12 +383,15 @@ begin
         insert into public.row_history (shop_id, table_name, row_id, old_row, reason)
         values (p_shop, v_table, v_id, v_old, 'replaced');
         v_status := 'applied';
-      elsif v_status is null and v_edited = v_old_ms then
+      elsif v_status is null and v_edited = v_old_ms
+            and v_old @> (v_row - '{shop_id,created_at,edited_ms,deleted_at,server_seq}'::text[])
+            and (v_old ->> 'deleted_at')::timestamptz is not distinct from v_deleted then
         -- The same edit sent twice (a retry after a dropped connection). Nothing to do.
         v_status := 'applied';
         v_new := v_old;
       elsif v_status is null then
-        -- The server already has a newer edit. Keep the device's version in the history.
+        -- The server already has a newer edit, or a different edit with the very same
+        -- time (the server's copy stays). Keep the device's version in the history.
         insert into public.row_history (shop_id, table_name, row_id, old_row, reason)
         values (p_shop, v_table, v_id, v_row, 'lost');
         v_status := 'lost';
@@ -386,6 +402,11 @@ begin
         jsonb_build_object('table', v_table, 'id', v_id, 'status', v_status, 'row', v_new)
       );
     exception when others then
+      -- A deadlock, a lock timeout or a server that is out of resources is not the row's
+      -- fault. Fail the whole push so the device simply tries again later.
+      if left(sqlstate, 2) in ('40', '53', '55', '58') then
+        raise;
+      end if;
       v_results := v_results || jsonb_build_array(
         jsonb_build_object('table', v_table, 'id', v_row ->> 'id', 'status', 'rejected', 'error', sqlerrm)
       );
@@ -423,14 +444,19 @@ begin
   end if;
 
   with changed as (
-    select 'parties'::text as tbl, t.server_seq, to_jsonb(t) as doc
-    from public.parties t where t.shop_id = p_shop and t.server_seq > v_after
+    -- Each table gives at most one page of its own, read in index order, so a big
+    -- shop is never sorted in full just to return the next page.
+    (select 'parties'::text as tbl, t.server_seq, to_jsonb(t) as doc
+     from public.parties t where t.shop_id = p_shop and t.server_seq > v_after
+     order by t.server_seq limit v_limit + 1)
     union all
-    select 'ledger_entries', t.server_seq, to_jsonb(t)
-    from public.ledger_entries t where t.shop_id = p_shop and t.server_seq > v_after
+    (select 'ledger_entries', t.server_seq, to_jsonb(t)
+     from public.ledger_entries t where t.shop_id = p_shop and t.server_seq > v_after
+     order by t.server_seq limit v_limit + 1)
     union all
-    select 'cash_entries', t.server_seq, to_jsonb(t)
-    from public.cash_entries t where t.shop_id = p_shop and t.server_seq > v_after
+    (select 'cash_entries', t.server_seq, to_jsonb(t)
+     from public.cash_entries t where t.shop_id = p_shop and t.server_seq > v_after
+     order by t.server_seq limit v_limit + 1)
   ),
   page as (
     select * from changed order by server_seq limit v_limit + 1

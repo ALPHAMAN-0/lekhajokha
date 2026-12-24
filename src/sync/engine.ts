@@ -192,7 +192,9 @@ async function pull(context: SyncContext): Promise<void> {
         const table = tableOf(db, item.table)
         const local = await table.get([shopId, item.row.id])
         // Never overwrite a row that has unsent changes. Its own push decides who wins.
-        if (local?._dirty) continue
+        // The one exception: an edit the server refused can never be sent, so a newer
+        // version from another device replaces it.
+        if (local?._dirty && !(local._err && item.row.edited_ms > local.edited_ms)) continue
         await table.put(item.row)
       }
       await db.meta.put({ key: cursorKey, value: payload.next })

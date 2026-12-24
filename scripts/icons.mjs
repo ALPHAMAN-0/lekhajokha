@@ -1,5 +1,5 @@
 // Draws every icon the website and the Android app need from one piece of art.
-// Run: node scripts/icons.mjs   (then: npx capacitor-assets generate --android)
+// Run: node scripts/icons.mjs   (then: npx @capacitor/assets generate --android)
 import { mkdir, readFile } from 'node:fs/promises'
 import sharp from 'sharp'
 

@@ -12,8 +12,14 @@ function toUtcDate(day: string): Date {
   return new Date(`${day}T00:00:00Z`)
 }
 
+/** The earliest and latest day an entry may carry. The cloud database enforces the same range. */
+export const FIRST_DAY = '2000-01-01'
+export const LAST_DAY = '2100-12-31'
+
 export function isValidDay(day: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(toUtcDate(day).getTime()) && toUtcDate(day).toISOString().slice(0, 10) === day
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < FIRST_DAY || day > LAST_DAY) return false
+  const date = toUtcDate(day)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === day
 }
 
 export function addDays(day: string, count: number): string {

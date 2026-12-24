@@ -118,6 +118,11 @@ describe('dates', () => {
     expect(isValidDay('2026-02-28')).toBe(true)
     expect(isValidDay('2026-02-30')).toBe(false)
     expect(isValidDay('26-2-3')).toBe(false)
+    // The cloud database accepts only this range, so the app refuses the rest too.
+    expect(isValidDay('1999-12-31')).toBe(false)
+    expect(isValidDay('2000-01-01')).toBe(true)
+    expect(isValidDay('2100-12-31')).toBe(true)
+    expect(isValidDay('2101-01-01')).toBe(false)
   })
 })
 

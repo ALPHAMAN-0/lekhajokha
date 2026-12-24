@@ -5,7 +5,7 @@ import { Navigate, useParams, useSearchParams } from 'react-router'
 import { useKhata } from '../../app/session'
 import { useParty } from '../../db/hooks'
 import { addLedgerEntry, deleteLedgerEntry, updateLedgerEntry } from '../../db/repo'
-import { isValidDay, todayDhaka } from '../../domain/dates'
+import { FIRST_DAY, isValidDay, todayDhaka } from '../../domain/dates'
 import { poishaToInput } from '../../domain/money'
 import type { LedgerDirection, LedgerEntry, Party } from '../../domain/types'
 import { useI18n } from '../../i18n'
@@ -122,7 +122,7 @@ function EntryFormInner({ party, entry, initialDirection }: InnerProps) {
         )}
         <div className="grid grid-cols-[9.5rem_1fr] gap-3">
           <Field label={t('date')} htmlFor={dateId}>
-            <input id={dateId} className="field px-2.5" type="date" max={today} value={date} onChange={(event) => setDate(event.target.value)} />
+            <input id={dateId} className="field px-2.5" type="date" min={FIRST_DAY} max={today} value={date} onChange={(event) => setDate(event.target.value)} />
           </Field>
           <Field label={t('noteForEntry')} htmlFor={noteId}>
             <input

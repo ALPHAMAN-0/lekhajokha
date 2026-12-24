@@ -3,7 +3,7 @@ import { useId, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useKhata } from '../../app/session'
 import { useBalances, useCashEntries, useLedgerEntries, useParties, usePartyMap } from '../../db/hooks'
-import { isValidDay, presetRange, todayDhaka, type DayRange, type RangePreset } from '../../domain/dates'
+import { FIRST_DAY, isValidDay, presetRange, todayDhaka, type DayRange, type RangePreset } from '../../domain/dates'
 import { buildReport, type ReportSummary } from '../../domain/ledger'
 import type { Party, Shop } from '../../domain/types'
 import { useI18n } from '../../i18n'
@@ -110,10 +110,10 @@ export function ReportsPage() {
         {preset === 'custom' && (
           <div className="animate-rise mt-3 grid grid-cols-2 gap-3">
             <Field label={t('from')} htmlFor={fromId}>
-              <input id={fromId} className="field px-2.5" type="date" max={today} value={custom.from} onChange={(event) => setCustom((value) => ({ ...value, from: event.target.value }))} />
+              <input id={fromId} className="field px-2.5" type="date" min={FIRST_DAY} max={today} value={custom.from} onChange={(event) => setCustom((value) => ({ ...value, from: event.target.value }))} />
             </Field>
             <Field label={t('to')} htmlFor={toId}>
-              <input id={toId} className="field px-2.5" type="date" max={today} value={custom.to} onChange={(event) => setCustom((value) => ({ ...value, to: event.target.value }))} />
+              <input id={toId} className="field px-2.5" type="date" min={FIRST_DAY} max={today} value={custom.to} onChange={(event) => setCustom((value) => ({ ...value, to: event.target.value }))} />
             </Field>
           </div>
         )}
