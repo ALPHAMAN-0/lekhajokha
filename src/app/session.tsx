@@ -199,8 +199,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!supabase) return 'errGeneric'
       const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: emailRedirect() } })
       if (error) return authMessage(error)
-      // For an address that is already registered the server answers with an empty identity list.
-      if (data.user && data.user.identities && data.user.identities.length === 0) return 'errSignupExists'
+      // For an address that is already registered the server answers with an empty identity list and
+      // sends no email. Saying "already registered" here would let anyone test who has an account,
+      // so the answer is the same as for a new address; the message tells real owners to log in.
+      if (data.user && data.user.identities && data.user.identities.length === 0) return 'confirm'
       if (!data.session || !data.user) return 'confirm'
       const next = { id: data.user.id, email: data.user.email ?? email }
       writeSavedUser(next)
@@ -259,6 +261,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const { error } = await supabase.auth.signOut({ scope: 'local' })
       if (error) forgetSavedSession()
       writeSavedUser(null)
+      try {
+        // The calculator's paper tape belongs to the person who just left.
+        localStorage.removeItem('lk.tape')
+      } catch {
+        // Storage is not available; there is nothing saved to remove.
+      }
       setUser(null)
       setNeedsLogin(false)
       setStatus('signedOut')

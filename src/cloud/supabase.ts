@@ -16,7 +16,10 @@ export const cloudEnabled = Boolean(url && key)
 export const supabase: SupabaseClient | null =
   url && key
     ? createClient(url, key, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+        // PKCE: a login can only be finished by the browser that started it. With the default
+        // flow, a crafted link carrying someone else's tokens would quietly log the visitor
+        // into that other account, and they would then type their khata into it.
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
       })
     : null
 

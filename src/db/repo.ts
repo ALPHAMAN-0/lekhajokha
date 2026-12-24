@@ -1,4 +1,5 @@
 import { Dexie } from 'dexie'
+import { storable } from '../domain/text'
 import type { CashDirection, CashEntry, LedgerDirection, LedgerEntry, Party, PartyType, Shop } from '../domain/types'
 import type { KhataDB } from './database'
 
@@ -43,7 +44,7 @@ function newId(): string {
 }
 
 function clean(text: string, max: number): string {
-  return text.trim().replace(/\s+/g, ' ').slice(0, max)
+  return storable(text).trim().replace(/\s+/g, ' ').slice(0, max)
 }
 
 function fresh(shopId: string): Pick<Party, 'shop_id' | 'id' | 'created_at' | 'edited_ms' | 'deleted_at' | '_dirty'> {

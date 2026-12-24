@@ -1,9 +1,15 @@
 import { Share } from '@capacitor/share'
+import { toLatinDigits } from '../domain/money'
 import { isNative } from './native'
+
+/** Digits and + only, with Bangla digits turned into the ones a dialer understands. */
+function dialable(phone: string): string {
+  return toLatinDigits(phone).replace(/[^\d+]/g, '')
+}
 
 /** A Bangladesh mobile number as digits with the country code, or '' if it is not one. */
 export function internationalPhone(phone: string): string {
-  const digits = phone.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).replace(/\D/g, '')
+  const digits = toLatinDigits(phone).replace(/\D/g, '')
   if (/^01\d{9}$/.test(digits)) return `88${digits}`
   if (/^8801\d{9}$/.test(digits)) return digits
   if (/^1\d{9}$/.test(digits)) return `880${digits}`
@@ -14,7 +20,7 @@ export function internationalPhone(phone: string): string {
 export function isPlausiblePhone(phone: string): boolean {
   const text = phone.trim()
   if (text === '') return true
-  const digits = text.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).replace(/[\s\-+()]/g, '')
+  const digits = toLatinDigits(text).replace(/[\s\-+()]/g, '')
   return /^\d{6,15}$/.test(digits)
 }
 
@@ -28,11 +34,11 @@ export function openWhatsApp(phone: string, text: string): void {
 }
 
 export function openSms(phone: string, text: string): void {
-  window.location.href = `sms:${phone.replace(/[^\d+]/g, '')}?body=${encodeURIComponent(text)}`
+  window.location.href = `sms:${dialable(phone)}?body=${encodeURIComponent(text)}`
 }
 
 export function callPhone(phone: string): void {
-  window.location.href = `tel:${phone.replace(/[^\d+]/g, '')}`
+  window.location.href = `tel:${dialable(phone)}`
 }
 
 /** True when the device has a share sheet to offer. */

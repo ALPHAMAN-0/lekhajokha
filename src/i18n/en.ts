@@ -48,7 +48,7 @@ export const en = {
   noAccount: 'New here? Create an account',
   alreadyAccount: 'Have an account? Log in',
   checkEmailTitle: 'Check your email',
-  checkEmailBody: 'We sent a link to {email}. Open it to confirm your account, then log in here.',
+  checkEmailBody: 'We sent a link to {email}. Open it to confirm your account, then log in here. No email? You may already have an account: try logging in.',
   errEmail: 'Enter a valid email address.',
   errPassword: 'The password needs at least 8 characters.',
   errLogin: 'The email or password is not right.',

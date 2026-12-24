@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Table } from 'dexie'
 import { getMeta, setMeta, SYNCED_TABLES, type KhataDB } from '../db/database'
+import { storable } from '../domain/text'
 import { setClockOffset } from '../db/repo'
 import type { Shop, SyncedTable, SyncFields } from '../domain/types'
 
@@ -52,13 +53,19 @@ function tableOf(db: KhataDB, name: SyncedTable): Table<SyncRow, [string, string
   return db.table<SyncRow, [string, string]>(name)
 }
 
-/** The row as the server should receive it: device-only fields removed. */
+/**
+ * The row as the server should receive it: device-only fields removed, and text
+ * cleaned of characters the database cannot store (one such character would
+ * make the server refuse the whole batch, every time).
+ */
 function forServer(row: SyncRow): Record<string, unknown> {
   const { _dirty: _d, _err: _e, server_seq: _s, ...rest } = row
   void _d
   void _e
   void _s
-  return rest
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(rest)) out[key] = typeof value === 'string' ? storable(value) : value
+  return out
 }
 
 function looksOffline(error: { message?: string; status?: number } | null): boolean {

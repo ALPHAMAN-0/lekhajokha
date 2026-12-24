@@ -198,3 +198,24 @@ describe('ledger', () => {
     ])
   })
 })
+
+describe('text the cloud can store', () => {
+  it('drops the NUL character and broken halves of an emoji, and nothing else', async () => {
+    const { storable } = await import('./text')
+    expect(storable('ka\0rim')).toBe('karim')
+    expect(storable('ka\ud800rim')).toBe('karim')
+    expect(storable('\udc00')).toBe('')
+    expect(storable('করিম মিয়া 😀 ৳৫০০')).toBe('করিম মিয়া 😀 ৳৫০০')
+  })
+})
+
+describe('phone links', () => {
+  it('understands numbers typed in Bangla digits', async () => {
+    const { internationalPhone, isPlausiblePhone } = await import('../platform/share')
+    expect(internationalPhone('০১৭১২৩৪৫৬৭৮')).toBe('8801712345678')
+    expect(internationalPhone('+880 1712-345678')).toBe('8801712345678')
+    expect(internationalPhone('12345')).toBe('')
+    expect(isPlausiblePhone('০১৭১২-৩৪৫৬৭৮')).toBe(true)
+    expect(isPlausiblePhone('abc')).toBe(false)
+  })
+})

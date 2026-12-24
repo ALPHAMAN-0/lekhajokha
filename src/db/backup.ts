@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { isValidDay } from '../domain/dates'
 import { MAX_POISHA } from '../domain/money'
+import { storable } from '../domain/text'
 import type { CashEntry, LedgerEntry, Party, Shop } from '../domain/types'
 import type { KhataDB } from './database'
 import { listCashEntries, listLedgerEntries, listParties, nextEditTime } from './repo'
@@ -16,13 +17,16 @@ const timestamp = z.string().max(40).refine((value) => !Number.isNaN(Date.parse(
 const day = z.string().refine(isValidDay)
 const amount = z.number().int().min(1).max(MAX_POISHA)
 const editTime = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER)
+// Text from a file is cleaned of characters the cloud database cannot store.
+const text = (max: number) => z.string().max(max).transform(storable)
+const personName = z.string().max(400).transform(storable).pipe(z.string().trim().min(1).max(80))
 
 const partySchema = z.object({
   id: uuid,
   type: z.enum(['customer', 'supplier']),
-  name: z.string().trim().min(1).max(80),
-  phone: z.string().max(20),
-  note: z.string().max(500),
+  name: personName,
+  phone: text(20),
+  note: text(500),
   created_at: timestamp,
   edited_ms: editTime,
 })
@@ -33,7 +37,7 @@ const ledgerSchema = z.object({
   direction: z.enum(['gave', 'got']),
   amount_poisha: amount,
   entry_date: day,
-  note: z.string().max(500),
+  note: text(500),
   created_at: timestamp,
   edited_ms: editTime,
 })
@@ -42,8 +46,8 @@ const cashSchema = z.object({
   id: uuid,
   direction: z.enum(['in', 'out']),
   amount_poisha: amount,
-  category: z.string().max(40),
-  note: z.string().max(500),
+  category: text(40),
+  note: text(500),
   entry_date: day,
   created_at: timestamp,
   edited_ms: editTime,
