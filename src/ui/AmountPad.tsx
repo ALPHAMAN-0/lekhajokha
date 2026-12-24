@@ -123,7 +123,12 @@ export function AmountPad({ value, onChange, onEquals, className }: AmountPadPro
           key={item.key}
           type="button"
           aria-label={SPOKEN[item.key]?.[lang] ?? localDigits(item.label, lang)}
-          onClick={() => press(item.key)}
+          onClick={(event) => {
+            // After a tap or a mouse click the pad itself takes the focus back, so Enter on a keyboard
+            // still means "equals". A key reached with Tab keeps the focus (detail is 0 there).
+            if (event.detail > 0) event.currentTarget.parentElement?.focus({ preventScroll: true })
+            press(item.key)
+          }}
           className={cx(
             'press figure grid h-[3.25rem] place-items-center rounded-xl text-[1.4rem] select-none sm:h-14',
             item.kind === 'digit' && 'bg-sheet text-ink shadow-sheet active:bg-paper-deep',

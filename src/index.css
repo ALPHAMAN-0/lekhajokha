@@ -99,6 +99,21 @@
     text-rendering: optimizeLegibility;
   }
 
+  /*
+   * On a phone the page is drawn under the status bar. This strip of cover keeps the
+   * clock and battery icons readable when a page has scrolled its own header away.
+   * In a browser the inset is zero and the strip is not there.
+   */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 60;
+    height: env(safe-area-inset-top, 0px);
+    background: var(--color-cover-deep);
+    pointer-events: none;
+  }
+
   h1,
   h2,
   h3 {
@@ -175,6 +190,7 @@
     content: '';
     position: absolute;
     inset: 6px;
+    top: calc(6px + env(safe-area-inset-top, 0px));
     border: 1.5px dashed rgb(232 163 23 / 0.55);
     border-radius: 14px;
     pointer-events: none;

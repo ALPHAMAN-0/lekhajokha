@@ -162,8 +162,8 @@ export function MorePage() {
           <div className="p-4">
             {cloud && (
               <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0" role="status">
-                  <p className="font-display text-lg font-semibold">
+                <div className="min-w-0">
+                  <p role="status" className="font-display text-lg font-semibold">
                     {sync.running ? t('syncing') : pending > 0 ? t('syncPending', { count: num(pending) }) : t('syncAllSaved')}
                   </p>
                   <p className="text-[0.9rem] text-ink-mute">{syncedText}</p>

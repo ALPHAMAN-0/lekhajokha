@@ -91,7 +91,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   /** Opens the account's database and finds its shop, asking the cloud if this device has none yet. */
   const activate = useCallback(async (next: SessionUser) => {
-    if (dbRef.current && dbRef.current.name !== dbName(next.id)) dbRef.current.close()
+    if (dbRef.current && dbRef.current.name !== dbName(next.id)) {
+      dbRef.current.close()
+      // Another account: its database must never be used together with the shop of the one before.
+      setShop(null)
+      setStatus('loading')
+    }
     const opened = dbRef.current && dbRef.current.name === dbName(next.id) ? dbRef.current : openDb(next.id)
     dbRef.current = opened
     setUser(next)

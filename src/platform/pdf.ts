@@ -10,13 +10,20 @@ const MARGIN = 40
 /** Phones refuse a canvas much larger than this, so a long sheet is drawn a few pages at a time. */
 const MAX_CANVAS_PIXELS = 12_000_000
 
-/** The bottom edges of the rows and blocks of the sheet: the places where a page may end. */
+const holdsTable = (node: Element | null) => node !== null && (node.tagName === 'TABLE' || node.querySelector('table') !== null)
+
+/**
+ * The bottom edges of the rows and blocks of the sheet: the places where a page may end.
+ * A heading is not one of them, so it is never left alone at the foot of a page: neither
+ * the heading row of a table, nor a title that stands right above a table.
+ */
 function breakPoints(root: Element, origin: number): number[] {
   const points: number[] = []
   const visit = (node: Element) => {
     for (const child of node.children) {
+      if (child.tagName === 'THEAD') continue
       if (child.tagName !== 'TR' && child.querySelector('tr')) visit(child)
-      else points.push(Math.round(child.getBoundingClientRect().bottom - origin))
+      else if (child.tagName === 'TR' || !holdsTable(child.nextElementSibling)) points.push(Math.round(child.getBoundingClientRect().bottom - origin))
     }
   }
   visit(root)
