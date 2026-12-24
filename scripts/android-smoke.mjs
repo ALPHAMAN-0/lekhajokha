@@ -81,6 +81,36 @@ function tap(xml, what, test) {
   adb('shell', 'input', 'tap', String(point[0]), String(point[1]))
 }
 
+/** The text now in the first input on the screen, or null when no input is there. */
+function inputText(xml) {
+  const node = (xml.match(/<node [^>]*>/g) ?? []).find((item) => item.includes('class="android.widget.EditText"'))
+  return node ? (node.match(/ text="([^"]*)"/)?.[1] ?? '') : null
+}
+
+/**
+ * Types into the input that has the focus and checks what arrived. A slow emulator
+ * with an on-screen keyboard sometimes drops or repeats a letter, so a wrong result
+ * is wiped and typed again.
+ */
+async function typeText(text) {
+  let xml = ''
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    adb('shell', 'input', 'text', text)
+    await sleep(2500)
+    xml = readScreen()
+    const got = inputText(xml)
+    if (got === text) return xml
+    console.log(`typing try ${attempt}: the field holds "${got ?? '(no field)'}", not "${text}"`)
+    // Move to the end, then delete more letters than the field can hold.
+    adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
+    adb('shell', 'input', 'keyevent', ...Array(40).fill('KEYCODE_DEL'))
+    await sleep(1500)
+  }
+  writeFileSync(join(outDir, 'last-screen.xml'), xml)
+  screenshot('failed.png')
+  throw new Error(`Typing "${text}" into the field did not work`)
+}
+
 function assertRunning() {
   const pid = adb('shell', 'pidof', PACKAGE).trim()
   if (!pid) throw new Error('The app is not running: it closed or crashed')
@@ -110,26 +140,25 @@ try {
   if (first.found === SETUP_TITLE) {
     step('Create a shop')
     tap(first.xml, 'the shop name field', (node) => node.includes('class="android.widget.EditText"'))
-    await sleep(1500)
-    adb('shell', 'input', 'text', 'SmokeTestShop')
-    await sleep(1500)
-    // The keyboard may have moved things, so look again before pressing the button.
-    const filled = await waitForAny(['SmokeTestShop'], 30)
-    tap(filled.xml, 'the open-khata button', (node) => node.includes(SETUP_BUTTON))
+    await sleep(3000) // the keyboard slides in
+    // The keyboard may have moved things, so the screen read after typing is the one used for the button.
+    const filled = await typeText('SmokeTestShop')
+    screenshot('2-typing.png')
+    tap(filled, 'the open-khata button', (node) => node.includes(SETUP_BUTTON))
 
     step('Home screen')
     await waitForAny([HOME_EMPTY], 60)
     assertRunning()
     adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE') // put the keyboard away for the picture
     await sleep(1500)
-    screenshot('2-home.png')
+    screenshot('3-home.png')
 
     step('Close and open again: the shop must still be there')
     adb('shell', 'am', 'force-stop', PACKAGE)
     adb('shell', 'am', 'start', '-W', '-n', `${PACKAGE}/.MainActivity`)
     await waitForAny([HOME_EMPTY], 60)
     assertRunning()
-    screenshot('3-after-restart.png')
+    screenshot('4-after-restart.png')
   } else {
     console.log('This build has accounts, so the test stops at the welcome screen.')
   }
