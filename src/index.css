@@ -1,0 +1,316 @@
+@import 'tailwindcss';
+
+/*
+ * Design language: the "halkhata", the cloth-bound ledger a Bengali shop opens
+ * each new year. Indigo ink and cover, cream ruled paper, red ink for dues,
+ * green ink for money received, and marigold for the one thing to press.
+ */
+@theme {
+  --font-display: 'Anek Bangla Variable', 'Hind Siliguri', system-ui, sans-serif;
+  --font-body: 'Hind Siliguri', 'Anek Bangla Variable', system-ui, sans-serif;
+
+  --color-paper: #f7f1e3;
+  --color-paper-deep: #efe6d2;
+  --color-sheet: #fdfaf2;
+  --color-rule: #dccfb1;
+  --color-ink: #1b2147;
+  --color-ink-soft: #4a4f73;
+  --color-ink-mute: #666988;
+  --color-cover: #232b6b;
+  --color-cover-deep: #161b47;
+  --color-cover-line: #3a4390;
+  --color-due: #b4281e;
+  --color-due-wash: #f6dfd7;
+  --color-paid: #17694a;
+  --color-paid-wash: #dcefe2;
+  --color-gold: #e8a317;
+  --color-gold-soft: #f7dc9a;
+  --color-gold-deep: #8f5c00;
+
+  --shadow-sheet: 0 1px 0 #fff inset, 0 1px 2px rgb(27 33 71 / 0.08), 0 8px 24px -12px rgb(27 33 71 / 0.25);
+  --shadow-lift: 0 2px 0 rgb(27 33 71 / 0.18), 0 10px 22px -10px rgb(27 33 71 / 0.45);
+
+  --animate-rise: rise 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-sheet: sheet-up 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-fade: fade 0.2s ease-out both;
+  --animate-stamp: stamp 0.35s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes stamp {
+    from {
+      opacity: 0;
+      transform: scale(1.35) rotate(-6deg);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) rotate(-2deg);
+    }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    background: var(--color-cover-deep);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.5;
+    color: var(--color-ink);
+    background-color: var(--color-paper);
+    /* Paper grain: one small tile, drawn once, so it costs nothing while scrolling. */
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .42  0 0 0 0 .33  0 0 0 0 .16  0 0 0 .09 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+    overscroll-behavior-y: none;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    line-height: 1.2;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-gold);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
+  ::selection {
+    background: var(--color-gold-soft);
+  }
+
+  dialog {
+    padding: 0;
+    border: 0;
+    color: inherit;
+    background: transparent;
+    max-width: none;
+    max-height: none;
+  }
+  dialog::backdrop {
+    background: rgb(22 27 71 / 0.55);
+    animation: fade 0.2s ease-out both;
+  }
+}
+
+@layer components {
+  /* Money and other figures: condensed, heavy, lined up in columns. */
+  .figure {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  /* The cloth cover of the ledger: a fine weave over indigo. */
+  .cloth {
+    background-color: var(--color-cover);
+    background-image:
+      repeating-linear-gradient(0deg, rgb(255 255 255 / 0.035) 0 1px, transparent 1px 3px),
+      repeating-linear-gradient(90deg, rgb(0 0 0 / 0.07) 0 1px, transparent 1px 3px),
+      radial-gradient(120% 90% at 15% 0%, #313b8c 0%, var(--color-cover) 55%, var(--color-cover-deep) 100%);
+    color: #fff;
+  }
+
+  /* Gold stitching along the inside edge of the cover. */
+  .stitch {
+    position: relative;
+  }
+  .stitch::after {
+    content: '';
+    position: absolute;
+    inset: 6px;
+    border: 1.5px dashed rgb(232 163 23 / 0.55);
+    border-radius: 14px;
+    pointer-events: none;
+  }
+
+  /* For a cover that a card overlaps: no stitching along the bottom edge. */
+  .stitch-open::after {
+    bottom: 0;
+    border-bottom: 0;
+    border-radius: 14px 14px 0 0;
+  }
+
+  .foil {
+    background: linear-gradient(100deg, #f7dc9a 0%, #e8a317 38%, #fbe9b8 55%, #d8920b 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* A page of the ledger: ruled rows with the red margin line on the left. */
+  .ledger-page {
+    position: relative;
+    background-color: var(--color-sheet);
+    box-shadow: var(--shadow-sheet);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .ledger-page.with-margin::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 14px;
+    width: 4px;
+    border-left: 1px solid rgb(180 40 30 / 0.35);
+    border-right: 1px solid rgb(180 40 30 / 0.35);
+    pointer-events: none;
+  }
+  .ruled > * + * {
+    border-top: 1px solid var(--color-rule);
+  }
+
+  /* Date headings look like a rubber stamp pressed on the page. */
+  .stamp {
+    display: inline-block;
+    padding: 1px 9px 0;
+    border: 1.5px solid currentColor;
+    border-radius: 5px;
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    transform: rotate(-2deg);
+    color: var(--color-ink-soft);
+    background: rgb(255 255 255 / 0.4);
+  }
+
+  .field {
+    width: 100%;
+    min-height: 52px;
+    padding: 12px 14px;
+    border: 1.5px solid var(--color-rule);
+    border-radius: 12px;
+    background: var(--color-sheet);
+    transition:
+      border-color 0.15s,
+      box-shadow 0.15s;
+  }
+  .field::placeholder {
+    color: var(--color-ink-mute);
+    opacity: 0.75;
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--color-cover);
+    box-shadow: 0 0 0 3px rgb(35 43 107 / 0.16);
+  }
+
+  .press {
+    transition:
+      transform 0.08s ease-out,
+      box-shadow 0.08s ease-out,
+      background-color 0.15s;
+  }
+  .press:active {
+    transform: translateY(1px) scale(0.985);
+  }
+}
+
+@layer utilities {
+  .safe-top {
+    padding-top: max(env(safe-area-inset-top), 0px);
+  }
+  .safe-bottom {
+    padding-bottom: max(env(safe-area-inset-bottom), 0px);
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* The report sheet is laid out off-screen at a fixed width before it becomes a PDF. */
+.print-sheet {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 794px;
+  padding: 40px 44px;
+  background: #fff;
+  color: #1b2147;
+  font-family: var(--font-body);
+  font-size: 14px;
+}
+.print-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.print-sheet th,
+.print-sheet td {
+  padding: 7px 8px;
+  border-bottom: 1px solid #d9d4c4;
+  text-align: left;
+  vertical-align: top;
+}
+.print-sheet th {
+  font-family: var(--font-display);
+  font-weight: 600;
+  background: #f2edde;
+}
+.print-sheet .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

@@ -1,0 +1,56 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useMemo } from 'react'
+import { useKhata, useSession } from '../app/session'
+import { balancesByParty } from '../domain/ledger'
+import type { CashEntry, LedgerEntry, Party } from '../domain/types'
+import { countPending, listCashEntries, listLedgerEntries, listParties, listPartyEntries } from './repo'
+
+/**
+ * Live views of the open khata. Each one re-reads by itself when the data
+ * changes, whether the change came from this screen or from a sync.
+ * `undefined` means "still loading".
+ */
+
+export function useParties(): Party[] | undefined {
+  const { db, shopId } = useKhata()
+  return useLiveQuery(() => listParties(db, shopId), [db, shopId])
+}
+
+export function useLedgerEntries(): LedgerEntry[] | undefined {
+  const { db, shopId } = useKhata()
+  return useLiveQuery(() => listLedgerEntries(db, shopId), [db, shopId])
+}
+
+export function useCashEntries(): CashEntry[] | undefined {
+  const { db, shopId } = useKhata()
+  return useLiveQuery(() => listCashEntries(db, shopId), [db, shopId])
+}
+
+/** One party: `undefined` while loading, `null` if it does not exist or was deleted. */
+export function useParty(partyId: string | undefined): Party | null | undefined {
+  const { db, shopId } = useKhata()
+  return useLiveQuery(async () => {
+    if (!partyId) return null
+    const party = await db.parties.get([shopId, partyId])
+    return party && !party.deleted_at ? party : null
+  }, [db, shopId, partyId])
+}
+
+export function usePartyEntries(partyId: string | undefined): LedgerEntry[] | undefined {
+  const { db, shopId } = useKhata()
+  return useLiveQuery(() => (partyId ? listPartyEntries(db, shopId, partyId) : Promise.resolve([])), [db, shopId, partyId])
+}
+
+export function usePartyMap(parties: Party[] | undefined): Map<string, Party> {
+  return useMemo(() => new Map((parties ?? []).map((party) => [party.id, party])), [parties])
+}
+
+export function useBalances(entries: LedgerEntry[] | undefined): Map<string, number> {
+  return useMemo(() => balancesByParty(entries ?? []), [entries])
+}
+
+/** Changes not yet accepted by the cloud. Safe to call before a khata is open. */
+export function usePending(): { pending: number; rejected: number } {
+  const { db } = useSession()
+  return useLiveQuery(() => (db ? countPending(db) : Promise.resolve({ pending: 0, rejected: 0 })), [db]) ?? { pending: 0, rejected: 0 }
+}

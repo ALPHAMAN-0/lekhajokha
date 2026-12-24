@@ -1,0 +1,71 @@
+# Dependencies and build output
+node_modules
+dist
+dist-ssr
+coverage
+*.tsbuildinfo
+
+# Secrets: never commit real values (only .env.example is allowed)
+.env
+.env.*
+*.env
+!.env.example
+!.env.sample
+!.env.template
+
+# Signing keys and credential files
+*.jks
+*.keystore
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+keystore.properties
+credentials.json
+service-account*.json
+client_secret*.json
+token.json
+.npmrc
+google-services.json
+
+# Hosting
+.vercel
+
+# Android build output (the android/ project itself is committed)
+android/.gradle
+android/build
+android/app/build
+android/app/release
+android/local.properties
+android/captures
+android/app/src/main/assets/public
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/capacitor-cordova-android-plugins
+*.apk
+*.aab
+
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Editors and OS
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.local
+*.sw?
+
+# Test output
+playwright-report
+test-results
+
+# Added by the Vercel CLI; the example files stay tracked
+.env*
+!.env.example
+!.env.sample
+!.env.template

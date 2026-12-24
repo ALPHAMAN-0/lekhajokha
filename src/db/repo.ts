@@ -1,0 +1,248 @@
+import { Dexie } from 'dexie'
+import type { CashDirection, CashEntry, LedgerDirection, LedgerEntry, Party, PartyType, Shop } from '../domain/types'
+import type { KhataDB } from './database'
+
+/**
+ * Every change to the khata goes through this file. Each write stamps the row
+ * with an edit time and marks it as waiting for the cloud, in the same step,
+ * so a change can never be saved without also being queued for sync.
+ */
+
+/** Difference between the server's clock and this device's, in milliseconds. */
+let clockOffset = 0
+
+export function setClockOffset(offset: number): void {
+  clockOffset = Number.isFinite(offset) ? offset : 0
+}
+
+/** An edit time that always beats the version being edited, even if the device clock is wrong. */
+export function nextEditTime(previous = 0): number {
+  return Math.max(Math.round(Date.now() + clockOffset), previous + 1)
+}
+
+type Listener = () => void
+const writeListeners = new Set<Listener>()
+
+/** The sync scheduler listens here to learn that there is something new to push. */
+export function onLocalWrite(listener: Listener): () => void {
+  writeListeners.add(listener)
+  return () => writeListeners.delete(listener)
+}
+
+function announceWrite(): void {
+  for (const listener of writeListeners) listener()
+}
+
+/** For changes made outside this file, such as restoring a backup. */
+export function notifyLocalWrite(): void {
+  announceWrite()
+}
+
+function newId(): string {
+  return crypto.randomUUID()
+}
+
+function clean(text: string, max: number): string {
+  return text.trim().replace(/\s+/g, ' ').slice(0, max)
+}
+
+function fresh(shopId: string): Pick<Party, 'shop_id' | 'id' | 'created_at' | 'edited_ms' | 'deleted_at' | '_dirty'> {
+  return {
+    shop_id: shopId,
+    id: newId(),
+    created_at: new Date().toISOString(),
+    edited_ms: nextEditTime(),
+    deleted_at: null,
+    _dirty: 1,
+  }
+}
+
+/** A changed copy of a row: newer edit time, queued for sync, any old server error cleared. */
+function touched<T extends { edited_ms: number; _dirty?: 1; _err?: string }>(row: T, patch: Partial<T>): T {
+  const next = { ...row, ...patch, edited_ms: nextEditTime(row.edited_ms), _dirty: 1 as const }
+  delete next._err
+  return next
+}
+
+// ---------- Shop ----------
+
+export async function saveShopLocal(db: KhataDB, shop: Shop): Promise<void> {
+  await db.shops.put(shop)
+}
+
+export async function updateShop(db: KhataDB, shop: Shop, patch: { name: string; phone: string }): Promise<Shop> {
+  const next: Shop = {
+    ...shop,
+    name: clean(patch.name, 80),
+    phone: clean(patch.phone, 20),
+    edited_ms: nextEditTime(shop.edited_ms),
+    _dirty: 1,
+  }
+  await db.shops.put(next)
+  announceWrite()
+  return next
+}
+
+/** Used only when the app runs without a cloud: the shop exists on this device alone. */
+export async function createLocalShop(db: KhataDB, name: string): Promise<Shop> {
+  const shop: Shop = {
+    id: newId(),
+    name: clean(name, 80),
+    phone: '',
+    created_at: new Date().toISOString(),
+    edited_ms: nextEditTime(),
+    deleted_at: null,
+  }
+  await db.shops.put(shop)
+  return shop
+}
+
+// ---------- Parties ----------
+
+export interface PartyInput {
+  type: PartyType
+  name: string
+  phone: string
+  note: string
+}
+
+export async function createParty(db: KhataDB, shopId: string, input: PartyInput): Promise<Party> {
+  const party: Party = {
+    ...fresh(shopId),
+    type: input.type,
+    name: clean(input.name, 80),
+    phone: clean(input.phone, 20),
+    note: clean(input.note, 500),
+  }
+  await db.parties.add(party)
+  announceWrite()
+  return party
+}
+
+export async function updateParty(db: KhataDB, party: Party, input: Omit<PartyInput, 'type'>): Promise<void> {
+  await db.parties.put(
+    touched(party, { name: clean(input.name, 80), phone: clean(input.phone, 20), note: clean(input.note, 500) }),
+  )
+  announceWrite()
+}
+
+/** Deletes the party and every entry written under it. */
+export async function deleteParty(db: KhataDB, party: Party): Promise<void> {
+  const deletedAt = new Date().toISOString()
+  await db.transaction('rw', db.parties, db.ledger_entries, async () => {
+    const entries = await db.ledger_entries
+      .where('[shop_id+party_id+entry_date]')
+      .between([party.shop_id, party.id, Dexie.minKey], [party.shop_id, party.id, Dexie.maxKey])
+      .toArray()
+    await db.ledger_entries.bulkPut(
+      entries.filter((entry) => !entry.deleted_at).map((entry) => touched(entry, { deleted_at: deletedAt })),
+    )
+    await db.parties.put(touched(party, { deleted_at: deletedAt }))
+  })
+  announceWrite()
+}
+
+// ---------- Ledger entries ----------
+
+export interface LedgerInput {
+  party_id: string
+  direction: LedgerDirection
+  amount_poisha: number
+  entry_date: string
+  note: string
+}
+
+export async function addLedgerEntry(db: KhataDB, shopId: string, input: LedgerInput): Promise<LedgerEntry> {
+  const entry: LedgerEntry = { ...fresh(shopId), ...input, note: clean(input.note, 500) }
+  await db.ledger_entries.add(entry)
+  announceWrite()
+  return entry
+}
+
+export async function updateLedgerEntry(
+  db: KhataDB,
+  entry: LedgerEntry,
+  input: Omit<LedgerInput, 'party_id'>,
+): Promise<void> {
+  await db.ledger_entries.put(touched(entry, { ...input, note: clean(input.note, 500) }))
+  announceWrite()
+}
+
+export async function deleteLedgerEntry(db: KhataDB, entry: LedgerEntry): Promise<void> {
+  await db.ledger_entries.put(touched(entry, { deleted_at: new Date().toISOString() }))
+  announceWrite()
+}
+
+// ---------- Cash entries ----------
+
+export interface CashInput {
+  direction: CashDirection
+  amount_poisha: number
+  category: string
+  entry_date: string
+  note: string
+}
+
+export async function addCashEntry(db: KhataDB, shopId: string, input: CashInput): Promise<CashEntry> {
+  const entry: CashEntry = { ...fresh(shopId), ...input, category: clean(input.category, 40), note: clean(input.note, 500) }
+  await db.cash_entries.add(entry)
+  announceWrite()
+  return entry
+}
+
+export async function updateCashEntry(db: KhataDB, entry: CashEntry, input: CashInput): Promise<void> {
+  await db.cash_entries.put(touched(entry, { ...input, category: clean(input.category, 40), note: clean(input.note, 500) }))
+  announceWrite()
+}
+
+export async function deleteCashEntry(db: KhataDB, entry: CashEntry): Promise<void> {
+  await db.cash_entries.put(touched(entry, { deleted_at: new Date().toISOString() }))
+  announceWrite()
+}
+
+// ---------- Reads ----------
+
+function shopRange(shopId: string): [[string, unknown], [string, unknown]] {
+  return [
+    [shopId, Dexie.minKey],
+    [shopId, Dexie.maxKey],
+  ]
+}
+
+export async function listParties(db: KhataDB, shopId: string): Promise<Party[]> {
+  const [low, high] = shopRange(shopId)
+  const rows = await db.parties.where('[shop_id+id]').between(low, high).toArray()
+  return rows.filter((row) => !row.deleted_at)
+}
+
+export async function listLedgerEntries(db: KhataDB, shopId: string): Promise<LedgerEntry[]> {
+  const [low, high] = shopRange(shopId)
+  const rows = await db.ledger_entries.where('[shop_id+entry_date]').between(low, high).toArray()
+  return rows.filter((row) => !row.deleted_at)
+}
+
+export async function listPartyEntries(db: KhataDB, shopId: string, partyId: string): Promise<LedgerEntry[]> {
+  const rows = await db.ledger_entries
+    .where('[shop_id+party_id+entry_date]')
+    .between([shopId, partyId, Dexie.minKey], [shopId, partyId, Dexie.maxKey])
+    .toArray()
+  return rows.filter((row) => !row.deleted_at)
+}
+
+export async function listCashEntries(db: KhataDB, shopId: string): Promise<CashEntry[]> {
+  const [low, high] = shopRange(shopId)
+  const rows = await db.cash_entries.where('[shop_id+entry_date]').between(low, high).toArray()
+  return rows.filter((row) => !row.deleted_at)
+}
+
+/** How many rows are still waiting for the cloud, and how many the server refused. */
+export async function countPending(db: KhataDB): Promise<{ pending: number; rejected: number }> {
+  const [parties, ledger, cash, shops] = await Promise.all([
+    db.parties.where('_dirty').equals(1).toArray(),
+    db.ledger_entries.where('_dirty').equals(1).toArray(),
+    db.cash_entries.where('_dirty').equals(1).toArray(),
+    db.shops.where('_dirty').equals(1).count(),
+  ])
+  const rows = [...parties, ...ledger, ...cash]
+  return { pending: rows.length + shops, rejected: rows.filter((row) => row._err).length }
+}

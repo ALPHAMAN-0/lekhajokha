@@ -1,0 +1,125 @@
+name: Android release
+
+# Pushing a tag such as v1.2.3 builds the signed APK and attaches it to a GitHub Release.
+# Running it by hand builds the same APK and keeps it as a workflow artifact only.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    name: Build signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    env:
+      REF_NAME: ${{ github.ref_name }}
+      REF_TYPE: ${{ github.ref_type }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Work out the version
+        id: version
+        run: |
+          name="$(node -p "require('./package.json').version")"
+          if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "v$name" ]; then
+            echo "::error::Tag $REF_NAME does not match version $name in package.json."
+            exit 1
+          fi
+          IFS=. read -r major minor patch <<< "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$((major * 10000 + minor * 100 + patch))" >> "$GITHUB_OUTPUT"
+
+      - run: npm ci
+      - run: npm test
+
+      - name: Build the web app and copy it into the Android project
+        run: npm run build:android
+        env:
+          # These are public values (the same ones every browser receives), kept as repository variables.
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_PUBLIC_WEB_URL: ${{ vars.VITE_PUBLIC_WEB_URL }}
+
+      - name: Write the signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::The ANDROID_KEYSTORE_BASE64 secret is not set. A release must be signed with the release key."
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+
+      - name: Build the APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Check and name the APK
+        id: apk
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          built="android/app/build/outputs/apk/release/app-release.apk"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          "$tools/apksigner" verify --verbose --print-certs "$built"
+          "$tools/aapt2" dump badging "$built" | head -n 4
+          mkdir -p out
+          cp "$built" "out/Lekhajokha-$VERSION.apk"
+          cp "$built" "out/Lekhajokha.apk"
+          (cd out && sha256sum "Lekhajokha-$VERSION.apk" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Lekhajokha-${{ steps.version.outputs.name }}-apk
+          path: out/
+          if-no-files-found: error
+
+      - name: Publish the GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          if gh release view "$REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$REF_NAME" out/* --clobber
+          else
+            gh release create "$REF_NAME" out/* \
+              --title "Lekhajokha $VERSION" \
+              --generate-notes \
+              --notes "Download **Lekhajokha.apk** below and open it on your Android phone (Android 7 or newer). If the phone asks, allow installing from this source."
+          fi
