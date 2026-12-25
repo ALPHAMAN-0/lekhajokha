@@ -224,6 +224,8 @@ export const bn: Dict = {
   syncNever: 'এখনো সিঙ্ক হয়নি',
   syncPending: '{count}টি পরিবর্তন অপেক্ষায়',
   syncAllSaved: 'সবকিছু ব্যাকআপ আছে',
+  chipSaved: 'ব্যাকআপ আছে',
+  chipPending: '{count}টি অপেক্ষায়',
   syncOffline: 'অফলাইন। ইন্টারনেট এলে পরিবর্তনগুলো সিঙ্ক হবে।',
   syncNeedsLogin: 'সিঙ্ক চালু রাখতে আবার লগ ইন করুন। আপনার এন্ট্রি এই ডিভাইসে নিরাপদ আছে।',
   syncFailed: 'সিঙ্ক শেষ হয়নি। আবার চেষ্টা করা হবে।',

@@ -25,6 +25,8 @@ const SETUP_TITLE = 'দোকানের নাম দিন' // first screen 
 const SETUP_BUTTON = 'আমার খাতা খুলুন'
 const WELCOME_TITLE = 'প্রতিটি টাকার হিসাব থাকুক খাতায়' // first screen of a build with accounts
 const HOME_EMPTY = 'এখনো কোনো কাস্টমার নেই'
+const SIGNUP_BUTTON = 'ফ্রি অ্যাকাউন্ট খুলুন' // on the welcome screen
+const EMAIL_LABEL = 'ইমেইল' // on the sign-up form
 
 mkdirSync(outDir, { recursive: true })
 
@@ -249,7 +251,22 @@ try {
     assertRunning()
     screenshot('4-after-restart.png')
   } else {
-    console.log('This build has accounts, so the test stops at the welcome screen.')
+    // A build with accounts. Signing up from here would make a real account on the
+    // live server at every release, so the test only checks that the sign-up form
+    // opens and that the app comes back after a restart.
+    step('Open the sign-up form')
+    tap(first.xml, 'the open-account button', (node) => node.includes(SIGNUP_BUTTON))
+    await waitForAny([EMAIL_LABEL], 60)
+    assertRunning()
+    await sleep(1500)
+    screenshot('2-sign-up.png')
+
+    step('Close and open again')
+    adb('shell', 'am', 'force-stop', PACKAGE)
+    await sleep(2000)
+    await openApp([WELCOME_TITLE], 60)
+    assertRunning()
+    screenshot('3-after-restart.png')
   }
 
   console.log('\nSmoke test passed.')

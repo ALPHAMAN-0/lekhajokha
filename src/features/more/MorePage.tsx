@@ -41,7 +41,7 @@ export function MorePage() {
   const { db, shop } = useKhata()
   const toast = useToast()
   const sync = useSyncState()
-  const { pending, rejected } = usePending()
+  const { pending, rejected, known } = usePending()
   const now = useNow(30_000)
 
   const [editingShop, setEditingShop] = useState(false)
@@ -164,7 +164,7 @@ export function MorePage() {
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p role="status" className="font-display text-lg font-semibold">
-                    {sync.running ? t('syncing') : pending > 0 ? t('syncPending', { count: num(pending) }) : t('syncAllSaved')}
+                    {sync.running ? t('syncing') : !known ? '\u00a0' : pending > 0 ? t('syncPending', { count: num(pending) }) : t('syncAllSaved')}
                   </p>
                   <p className="text-[0.9rem] text-ink-mute">{syncedText}</p>
                 </div>
@@ -213,7 +213,7 @@ export function MorePage() {
           <Card title={t('account')} className="[animation-delay:200ms]">
             <div className="flex items-center justify-between gap-3 p-4">
               <p className="min-w-0 truncate font-medium">{user?.email}</p>
-              <Button variant="danger" icon={<LogOut className="size-4" aria-hidden />} onClick={() => setLoggingOut(true)}>
+              <Button variant="danger" className="shrink-0 whitespace-nowrap" icon={<LogOut className="size-4" aria-hidden />} onClick={() => setLoggingOut(true)}>
                 {t('logOut')}
               </Button>
             </div>

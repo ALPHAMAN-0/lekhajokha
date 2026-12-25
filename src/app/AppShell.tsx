@@ -52,11 +52,12 @@ export function SyncChip({ tone = 'light' }: { tone?: 'light' | 'paper' }) {
   const { t, num } = useI18n()
   const { cloud, needsLogin } = useSession()
   const sync = useSyncState()
-  const { pending } = usePending()
+  const { pending, known } = usePending()
   const navigate = useNavigate()
 
   let Icon: LucideIcon = Cloud
-  let text = t('syncAllSaved')
+  // The chip sits next to the shop name, so it uses the short wording.
+  let text = t('chipSaved')
   let warn = false
   if (!cloud) {
     Icon = CloudOff
@@ -68,9 +69,12 @@ export function SyncChip({ tone = 'light' }: { tone?: 'light' | 'paper' }) {
   } else if (sync.running) {
     Icon = LoaderCircle
     text = t('syncing')
+  } else if (!known) {
+    // The count of waiting changes is still being read: do not claim "all backed up" yet.
+    text = t('sync')
   } else if (pending > 0) {
     Icon = sync.outcome === 'offline' ? CloudOff : CloudUpload
-    text = t('syncPending', { count: num(pending) })
+    text = t('chipPending', { count: num(pending) })
   }
 
   return (

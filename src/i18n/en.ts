@@ -235,6 +235,8 @@ export const en = {
   syncNever: 'Not synced yet',
   syncPending: '{count} changes waiting',
   syncAllSaved: 'Everything is backed up',
+  chipSaved: 'Backed up',
+  chipPending: '{count} waiting',
   syncOffline: 'Offline. Changes will sync when the internet is back.',
   syncNeedsLogin: 'Log in again to keep syncing. Your entries are safe on this device.',
   syncFailed: 'Sync did not finish. It will try again.',

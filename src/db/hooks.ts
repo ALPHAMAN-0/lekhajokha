@@ -49,8 +49,13 @@ export function useBalances(entries: LedgerEntry[] | undefined): Map<string, num
   return useMemo(() => balancesByParty(entries ?? []), [entries])
 }
 
-/** Changes not yet accepted by the cloud. Safe to call before a khata is open. */
-export function usePending(): { pending: number; rejected: number } {
+/**
+ * Changes not yet accepted by the cloud. Safe to call before a khata is open.
+ * `known` is false until the first count is in: a screen must not say
+ * "everything is backed up" before it knows that.
+ */
+export function usePending(): { pending: number; rejected: number; known: boolean } {
   const { db } = useSession()
-  return useLiveQuery(() => (db ? countPending(db) : Promise.resolve({ pending: 0, rejected: 0 })), [db]) ?? { pending: 0, rejected: 0 }
+  const counted = useLiveQuery(() => (db ? countPending(db) : Promise.resolve({ pending: 0, rejected: 0 })), [db])
+  return counted ? { ...counted, known: true } : { pending: 0, rejected: 0, known: false }
 }

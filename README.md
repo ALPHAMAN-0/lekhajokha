@@ -23,9 +23,9 @@
 - **Reports.** Today, 7 days, this month, last month or any dates you pick. Save a report or a person's statement as a PDF.
 - **Reminders.** Send a polite due reminder by WhatsApp, SMS or any app on the phone. The message is yours to edit before it goes.
 - **Calculator.** Built into every amount field (type `500+250`), and a full calculator with a paper tape.
-- **Backup.** Download the whole khata as one file and restore it on any device. With cloud sync turned on, the khata is also saved online and follows you to a new phone or the website.
+- **Backup.** The khata is saved online to your account and follows you to a new phone or to the website. You can also download the whole khata as one file and restore it on any device.
 - **Bangla first.** Bangla and English, with Bangla digits and the lakh/crore comma style.
-- **Works offline.** Everything is saved on the device first. Internet is only needed to sync.
+- **Works offline.** Everything is saved on the device first. Internet is only needed to sign up, log in and sync.
 
 ## Install on Android
 
@@ -33,7 +33,7 @@
 2. Open the downloaded file. If Android asks, allow your browser to install apps.
 3. Tap **Install**.
 
-The app is not on Google Play, so Android shows its usual warning for apps installed from a file. Every release is built from this repository by [GitHub Actions](.github/workflows/release.yml) and signed with the same key, so a newer version installs over the old one and keeps your data. Before a release is published, the same workflow installs the APK on Android 14 and Android 16 emulators, opens it and creates a shop.
+The app is not on Google Play, so Android shows its usual warning for apps installed from a file. Every release is built from this repository by [GitHub Actions](.github/workflows/release.yml) and signed with the same key, so a newer version installs over the old one and keeps your data. Before a release is published, the same workflow installs the APK on Android 14 and Android 16 emulators, opens it and checks that it starts again after being closed.
 
 The app draws its screens with **Android System WebView**. If it opens to an empty screen on an old phone, update Android System WebView (or Chrome, on Android 7 to 9) from Google Play: version 111 or newer is needed.
 
@@ -46,18 +46,21 @@ The app draws its screens with **Android System WebView**. If it opens to an emp
 
 ## Cloud sync and accounts
 
-Cloud sync is optional and uses [Supabase](https://supabase.com) (Postgres with row level security).
+The APK on the releases page and the website use accounts. You sign up with an email and a password, and the khata is saved online as well as on the device. Log in on a new phone or on the website and it is there. The sync runs on [Supabase](https://supabase.com) (Postgres with row level security).
 
-- A copy of the app built **without** the cloud settings has no login. The khata stays on the device and backup files are the way to move it.
-- A copy built **with** them asks for an email and password. Each shop owner sees only their own shop; the database enforces this on every row.
+- Each shop owner sees only their own shop; the database enforces this on every row.
+- An entry is saved on the device first and sent when there is internet. The **More** screen shows whether anything is still waiting.
 - If two devices change the same entry, the later change wins and the other version is kept in a history table.
-- If you used a copy without accounts first, its khata is added to the first account that logs in on that device.
+- If you used version 1.0 on a device (it had no accounts), its khata is added to the first account that signs up or logs in on that device.
+- The email address is not checked and there is no "forgot password" yet. Type the address carefully and keep the password safe.
+- A copy of the app built **without** the cloud settings has no login. The khata stays on the device and backup files are the way to move it.
 
 To turn it on for your own copy:
 
 1. Create a Supabase project.
 2. Run [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) in the project's SQL editor.
-3. Copy `.env.example` to `.env.local` and fill in the project URL and the publishable key.
+3. In **Authentication**, set **Site URL** to the address of your website. Then either turn **Confirm email** off or connect your own email service: Supabase's built-in sender only delivers to the addresses of your own team.
+4. Copy `.env.example` to `.env.local` and fill in the project URL and the publishable key. For the APK built by GitHub Actions, set the same two values as the repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
 
 ## Run it yourself
 
