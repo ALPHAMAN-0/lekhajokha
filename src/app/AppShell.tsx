@@ -1,10 +1,13 @@
 import { BookOpen, ChartColumn, Cloud, CloudOff, CloudUpload, LoaderCircle, Menu, TriangleAlert, Wallet, type LucideIcon } from 'lucide-react'
+import { useEffect } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { usePending } from '../db/hooks'
 import { useI18n } from '../i18n'
 import type { DictKey } from '../i18n/en'
+import { RESTORED_EVENT } from '../sync/engine'
 import { useSyncState } from '../sync/scheduler'
 import { cx } from '../ui/kit'
+import { useToast } from '../ui/toast'
 import { useSession } from './session'
 
 const TABS: { to: string; icon: LucideIcon; label: DictKey; end?: boolean }[] = [
@@ -52,7 +55,7 @@ export function SyncChip({ tone = 'light' }: { tone?: 'light' | 'paper' }) {
   const { t, num } = useI18n()
   const { cloud, needsLogin } = useSession()
   const sync = useSyncState()
-  const { pending, known } = usePending()
+  const { pending, rejected, known } = usePending()
   const navigate = useNavigate()
 
   let Icon: LucideIcon = Cloud
@@ -62,9 +65,14 @@ export function SyncChip({ tone = 'light' }: { tone?: 'light' | 'paper' }) {
   if (!cloud) {
     Icon = CloudOff
     text = t('backup')
-  } else if (needsLogin) {
+  } else if (needsLogin || sync.outcome === 'auth') {
     Icon = TriangleAlert
     text = t('logIn')
+    warn = true
+  } else if (sync.outcome === 'update') {
+    // Nothing will sync until the app is updated: "backed up" would be untrue from the next entry on.
+    Icon = TriangleAlert
+    text = t('chipUpdate')
     warn = true
   } else if (sync.running) {
     Icon = LoaderCircle
@@ -72,9 +80,19 @@ export function SyncChip({ tone = 'light' }: { tone?: 'light' | 'paper' }) {
   } else if (!known) {
     // The count of waiting changes is still being read: do not claim "all backed up" yet.
     text = t('sync')
+  } else if (rejected > 0) {
+    Icon = TriangleAlert
+    text = t('chipRefused', { count: num(rejected) })
+    warn = true
   } else if (pending > 0) {
-    Icon = sync.outcome === 'offline' ? CloudOff : CloudUpload
+    Icon = sync.outcome === 'offline' ? CloudOff : sync.outcome === 'error' ? TriangleAlert : CloudUpload
     text = t('chipPending', { count: num(pending) })
+    warn = sync.outcome === 'error'
+  } else if (sync.outcome === 'error') {
+    // Everything written here is in the cloud, but the last sync did not finish: other devices' changes may be missing.
+    Icon = TriangleAlert
+    text = t('chipProblem')
+    warn = true
   }
 
   return (
@@ -87,7 +105,7 @@ export function SyncChip({ tone = 'light' }: { tone?: 'light' | 'paper' }) {
         warn && 'bg-gold text-ink hover:bg-gold',
       )}
     >
-      <Icon className={cx('size-4 shrink-0', sync.running && cloud && !needsLogin && 'animate-spin')} aria-hidden />
+      <Icon className={cx('size-4 shrink-0', Icon === LoaderCircle && 'animate-spin')} aria-hidden />
       <span className="truncate">{text}</span>
     </button>
   )
@@ -98,6 +116,15 @@ export function AppShell() {
   const { shop } = useSession()
   const { pathname } = useLocation()
   const onTab = TAB_PATHS.has(pathname)
+  const toast = useToast()
+
+  // A sync may bring back a person someone deleted, because an entry was written for them
+  // on another device at the same time. Say so: a name reappearing unexplained looks like a fault.
+  useEffect(() => {
+    const onRestored = () => toast(t('peopleRestored'))
+    window.addEventListener(RESTORED_EVENT, onRestored)
+    return () => window.removeEventListener(RESTORED_EVENT, onRestored)
+  }, [t, toast])
 
   return (
     <div className="min-h-dvh lg:pl-64">

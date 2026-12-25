@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { evaluate, hasOperation, pressKey, type CalcKey } from './calc'
+import { amountProblem, expressionToPoisha } from '../ui/AmountPad'
+import { evaluate, formatResult, hasOperation, pressKey, type CalcKey } from './calc'
 import { addDays, isValidDay, monthEnd, monthStart, presetRange, todayDhaka } from './dates'
 import { balancesByParty, buildCashRows, buildReport, cashTotals, dueTotals, ledgerCashDirection, withRunningBalance } from './ledger'
-import { formatAmount, formatMoney, parseAmount, takaToPoisha, toBanglaDigits, toLatinDigits } from './money'
+import { formatAmount, formatMoney, MAX_POISHA, parseAmount, poishaToInput, takaToPoisha, toBanglaDigits, toLatinDigits } from './money'
 import type { CashEntry, LedgerEntry, Party } from './types'
 
 function type(keys: string): string {
@@ -217,5 +218,106 @@ describe('phone links', () => {
     expect(internationalPhone('12345')).toBe('')
     expect(isPlausiblePhone('০১৭১২-৩৪৫৬৭৮')).toBe(true)
     expect(isPlausiblePhone('abc')).toBe(false)
+  })
+})
+
+// The amount an entry is saved with comes from the amount pad, not from parseAmount.
+describe('amount pad', () => {
+  it('accepts one poisha up to the largest amount, and nothing outside', () => {
+    expect(expressionToPoisha('0.01')).toBe(1)
+    expect(expressionToPoisha('10000000000')).toBe(MAX_POISHA)
+    for (const bad of ['', '0', '0.004', '100-100', '50-80', '10000000000+0.01', '999999999999*999999999999']) {
+      expect(expressionToPoisha(bad)).toBeNull()
+    }
+  })
+
+  it('does sums the way a shop does them', () => {
+    expect(expressionToPoisha('3*120+50')).toBe(41_000)
+    expect(expressionToPoisha('100/3*3')).toBe(10_000)
+    expect(expressionToPoisha('200+5%+5%')).toBe(22_050)
+    for (const bad of ['5/0', '0/0', '100+5/0', '100-100%']) expect(expressionToPoisha(bad)).toBeNull()
+  })
+
+  it('rounds half a poisha up, also where binary numbers fall just short of the half', () => {
+    expect(expressionToPoisha('10.075')).toBe(1008)
+    expect(expressionToPoisha('29*7.5%')).toBe(218)
+    expect(expressionToPoisha('1.005')).toBe(101)
+    expect(expressionToPoisha('0.1+0.2')).toBe(30)
+  })
+
+  it('opens a saved amount for editing and reads back the same amount', () => {
+    const changed: number[] = []
+    const check = (poisha: number) => {
+      if (expressionToPoisha(poishaToInput(poisha)) !== poisha) changed.push(poisha)
+    }
+    for (let poisha = 1; poisha <= 30_000; poisha += 1) check(poisha)
+    for (let poisha = MAX_POISHA; poisha > MAX_POISHA - 20_000; poisha -= 1) check(poisha)
+    for (let step = 1; step < 20_000; step += 1) check((step * 9_999_991) % MAX_POISHA || 1)
+    expect(changed.slice(0, 5)).toEqual([])
+  })
+
+  it('tells "nothing typed" apart from "too much"', () => {
+    expect(amountProblem('')).toBe('errAmount')
+    expect(amountProblem('0')).toBe('errAmount')
+    expect(amountProblem('5-9')).toBe('errAmount')
+    expect(amountProblem('10000000000.01')).toBe('errAmountTooLarge')
+    expect(amountProblem('99999999*99999999')).toBe('errAmountTooLarge')
+  })
+})
+
+describe('calculator results', () => {
+  it('never hands back a result in a form the calculator cannot read', () => {
+    expect(formatResult(1234.5)).toBe('1234.5')
+    expect(formatResult(0.00000012)).toBe('0.00000012')
+    // Past this size JavaScript writes a number as "1e+22", which is not a sum the calculator can go on from.
+    expect(formatResult(1e22)).toBe('0')
+    expect(formatResult(1e300)).toBe('0')
+    expect(evaluate(formatResult(1e22))).toBe(0)
+    expect(formatResult(123456789012345680000)).toMatch(/^\d+$/)
+  })
+})
+
+describe('day boundaries', () => {
+  it('changes the day at midnight in Dhaka, not in London', () => {
+    expect(todayDhaka(Date.UTC(2026, 11, 31, 17, 59, 59, 999))).toBe('2026-12-31')
+    expect(todayDhaka(Date.UTC(2026, 11, 31, 18, 0))).toBe('2027-01-01')
+  })
+
+  it('knows leap years and month ends', () => {
+    expect(presetRange('lastMonth', '2028-03-31')).toEqual({ from: '2028-02-01', to: '2028-02-29' })
+    expect(presetRange('lastMonth', '2027-03-31')).toEqual({ from: '2027-02-01', to: '2027-02-28' })
+    expect(presetRange('week', '2028-03-03')).toEqual({ from: '2028-02-26', to: '2028-03-03' })
+    expect(isValidDay('2028-02-29')).toBe(true)
+    expect(isValidDay('2027-02-29')).toBe(false)
+    expect(isValidDay('2100-02-29')).toBe(false)
+  })
+})
+
+describe('report and due edges', () => {
+  it('gives zeros for an empty khata', () => {
+    const report = buildReport({ from: '2026-12-01', to: '2026-12-31' }, [], [], new Map())
+    expect(report).toMatchObject({ creditSales: 0, collections: 0, closingCash: 0, days: [], cash: { in: 0, out: 0, net: 0 } })
+    expect(dueTotals([], new Map())).toEqual({ receivable: 0, payable: 0 })
+  })
+
+  it('carries cash from before the range into the closing figure, which can be below zero', () => {
+    const before = [{ ...base, id: 'a', direction: 'out' as const, amount_poisha: 1, category: 'expense', note: '', entry_date: '2026-11-30' }]
+    const report = buildReport({ from: '2026-12-01', to: '2026-12-31' }, before, [], new Map())
+    expect(report.cash.out).toBe(0)
+    expect(report.closingCash).toBe(-1)
+    expect(report.days).toEqual([])
+  })
+
+  it('counts nothing for a person whose entries are all deleted', () => {
+    const entries = [entry('1', 'a', 'gave', 5, '2026-12-25', true)]
+    expect(withRunningBalance(entries)).toEqual([])
+    expect(dueTotals([party('a', 'customer')], balancesByParty(entries))).toEqual({ receivable: 0, payable: 0 })
+  })
+
+  it('counts an advance as money to give back', () => {
+    const karim = party('a', 'customer')
+    const entries = [entry('1', 'a', 'got', 1, '2026-12-25')]
+    expect(dueTotals([karim], balancesByParty(entries))).toEqual({ receivable: 0, payable: 100 })
+    expect(buildCashRows([], entries, new Map([[karim.id, karim]])).map((row) => row.entryId)).toEqual(['1'])
   })
 })

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { PGlite, type Transaction } from '@electric-sql/pglite'
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -114,7 +114,11 @@ async function historyCount(shop: string, reason: string): Promise<number> {
 beforeAll(async () => {
   pg = new PGlite()
   await pg.exec(SUPABASE_STANDINS)
-  await pg.exec(readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8'))
+  // Every migration, in the order of its number, the way a new project would run them.
+  const folder = new URL('../migrations/', import.meta.url)
+  for (const file of readdirSync(folder).filter((name) => name.endsWith('.sql')).sort()) {
+    await pg.exec(readFileSync(new URL(file, folder), 'utf8'))
+  }
   await pg.query('insert into auth.users (id) values ($1), ($2)', [ALICE, BOB])
 }, 60_000)
 
@@ -298,6 +302,69 @@ describe('sending changes', () => {
   it('refuses more than 200 rows at once', async () => {
     const shop = await ensureShop(ALICE)
     await expect(push(ALICE, shop, Array.from({ length: 201 }, () => cash()))).rejects.toThrow(/too many rows/)
+  })
+})
+
+describe('limits', () => {
+  it('fails the whole push for a fault that is not the row\'s, instead of calling the row refused', async () => {
+    const shop = await ensureShop(ALICE)
+    const person = party()
+    // A database in read-only mode (a paused or recovering project) cannot take any row.
+    const attempt = pg.transaction(async (tx) => {
+      await tx.exec('set local role authenticated')
+      await tx.query(`select set_config('request.jwt.claim.sub', $1, true)`, [ALICE])
+      await tx.exec('set transaction read only')
+      return tx.query('select public.push_changes($1::uuid, $2::text::jsonb) as r', [shop, JSON.stringify([person])])
+    })
+    await expect(attempt).rejects.toThrow(/read-only/)
+    // The device keeps the row and sends it again; then it goes in.
+    const { results } = await push(ALICE, shop, [person])
+    expect(results[0].status).toBe('applied')
+  })
+
+  it('refuses a row that is too large and keeps none of it, not even as a lost edit', async () => {
+    const shop = await ensureShop(ALICE)
+    const person = party({ name: 'Real', edited_ms: 9000 })
+    await push(ALICE, shop, [person])
+    const before = (await historyCount(shop, 'lost')) + (await historyCount(shop, 'replaced'))
+
+    const stuffed = { table: 'parties', row: { ...person.row, edited_ms: 8000, junk: 'x'.repeat(7000) } }
+    const { results } = await push(ALICE, shop, [stuffed, party({ name: 'Next in the batch' })])
+    expect(results[0]).toMatchObject({ status: 'rejected', error: expect.stringMatching(/too large/) })
+    expect(results[1].status).toBe('applied')
+    expect((await historyCount(shop, 'lost')) + (await historyCount(shop, 'replaced'))).toBe(before)
+  })
+
+  it('takes the longest row the app can write', async () => {
+    const shop = await ensureShop(ALICE)
+    // 80 and 500 characters of four bytes each: the most a name and a note can weigh.
+    const { results } = await push(ALICE, shop, [party({ name: '😀'.repeat(80), note: '😀'.repeat(500), phone: '0'.repeat(20) })])
+    expect(results[0].status).toBe('applied')
+  })
+
+  it('refuses an oversized history row written straight into the table', async () => {
+    const shop = await ensureShop(ALICE)
+    const insert = (size: number) =>
+      as(ALICE, (tx) =>
+        tx.query(`insert into public.row_history (shop_id, table_name, row_id, old_row, reason) values ($1, 'parties', $2, $3::text::jsonb, 'lost')`, [
+          shop,
+          uuid(),
+          JSON.stringify({ junk: 'x'.repeat(size) }),
+        ]),
+      )
+    await expect(insert(9000)).rejects.toThrow(/row_history_old_row_size/)
+    await expect(insert(100)).resolves.toBeDefined()
+  })
+
+  it('lets the database itself refuse a second live shop for one account', async () => {
+    await ensureShop(ALICE)
+    const second = as(ALICE, (tx) => tx.query(`insert into public.shops (name, edited_ms) values ('Second shop', 1)`))
+    await expect(second).rejects.toThrow(/shops_one_live_per_owner/)
+  })
+
+  it('can be run a second time without changing anything', async () => {
+    const sql = readFileSync(new URL('../migrations/0002_limits.sql', import.meta.url), 'utf8')
+    await expect(pg.exec(sql)).resolves.toBeDefined()
   })
 })
 

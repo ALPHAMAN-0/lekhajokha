@@ -158,8 +158,12 @@ export function evaluate(expression: string): number | null {
 export function formatResult(value: number): string {
   const rounded = Math.round(value * 1e8) / 1e8
   const text = String(rounded)
-  // Very large or very small numbers print in exponent form; keep them readable.
-  return text.includes('e') ? rounded.toFixed(8).replace(/\.?0+$/, '') : text
+  if (!text.includes('e')) return text
+  // Very small numbers print in exponent form; write them out. Past 1e21 even that
+  // gives exponent form, which the calculator cannot read back, so such a result
+  // becomes 0 and the sum starts again.
+  const plain = rounded.toFixed(8).replace(/\.?0+$/, '')
+  return plain.includes('e') ? '0' : plain
 }
 
 /** True when the expression is more than a single number, so "=" has work to do. */

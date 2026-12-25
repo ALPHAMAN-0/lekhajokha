@@ -1,5 +1,6 @@
 import { Share } from '@capacitor/share'
 import { toLatinDigits } from '../domain/money'
+import { isShareCancel } from './files'
 import { isNative } from './native'
 
 /** Digits and + only, with Bangla digits turned into the ones a dialer understands. */
@@ -9,7 +10,8 @@ function dialable(phone: string): string {
 
 /** A Bangladesh mobile number as digits with the country code, or '' if it is not one. */
 export function internationalPhone(phone: string): string {
-  const digits = toLatinDigits(phone).replace(/\D/g, '')
+  // 00880... is the same number as +880...
+  const digits = toLatinDigits(phone).replace(/\D/g, '').replace(/^00/, '')
   if (/^01\d{9}$/.test(digits)) return `88${digits}`
   if (/^8801\d{9}$/.test(digits)) return digits
   if (/^1\d{9}$/.test(digits)) return `880${digits}`
@@ -46,21 +48,21 @@ export function canShare(): boolean {
   return isNative || typeof navigator.share === 'function'
 }
 
-/** Opens the share sheet. Resolves false if the person closed it or it is not available. */
-export async function shareText(text: string, title: string): Promise<boolean> {
+/** Opens the share sheet. 'cancelled' means the person closed it; 'failed' means it could not open. */
+export async function shareText(text: string, title: string): Promise<'shared' | 'cancelled' | 'failed'> {
   try {
     if (isNative) {
       await Share.share({ text, title, dialogTitle: title })
-      return true
+      return 'shared'
     }
     if (typeof navigator.share === 'function') {
       await navigator.share({ text, title })
-      return true
+      return 'shared'
     }
-  } catch {
-    return false
+  } catch (error) {
+    return isShareCancel(error) ? 'cancelled' : 'failed'
   }
-  return false
+  return 'failed'
 }
 
 export async function copyText(text: string): Promise<boolean> {

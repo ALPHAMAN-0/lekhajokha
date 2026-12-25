@@ -9,6 +9,27 @@ const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VIT
  */
 export const cloudEnabled = Boolean(url && key)
 
+/** A request that gets no answer must not hold up sync, or a log out, for ever. */
+const REQUEST_TIMEOUT_MS = 30_000
+/** The limit for the whole answer to arrive, body included. */
+const WHOLE_ANSWER_TIMEOUT_MS = 90_000
+
+function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController()
+  const stop = () => controller.abort(new DOMException('The request timed out', 'TimeoutError'))
+  const timer = setTimeout(stop, REQUEST_TIMEOUT_MS)
+  // The body is read after this function has returned, so it needs a limit of its own: a
+  // connection that dies half-way through an answer would hold a sync for ever. Stopping a
+  // request that has already ended does nothing, so this timer is simply left to run out.
+  setTimeout(stop, WHOLE_ANSWER_TIMEOUT_MS)
+  const outer = init?.signal
+  if (outer) {
+    if (outer.aborted) controller.abort(outer.reason)
+    else outer.addEventListener('abort', () => controller.abort(outer.reason), { once: true })
+  }
+  return fetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer))
+}
+
 /**
  * Only the publishable key is ever used here. It is meant to be public; what a
  * logged-in person can reach is decided by Row Level Security in the database.
@@ -20,6 +41,7 @@ export const supabase: SupabaseClient | null =
         // flow, a crafted link carrying someone else's tokens would quietly log the visitor
         // into that other account, and they would then type their khata into it.
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
+        global: { fetch: fetchWithTimeout },
       })
     : null
 

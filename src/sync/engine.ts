@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Table } from 'dexie'
 import { getMeta, setMeta, SYNCED_TABLES, type KhataDB } from '../db/database'
 import { storable } from '../domain/text'
-import { setClockOffset } from '../db/repo'
+import { restoreHiddenEntries, setClockOffset } from '../db/repo'
 import type { Shop, SyncedTable, SyncFields } from '../domain/types'
 
 /** Raised when the server needs a newer app than this one. */
@@ -71,7 +71,8 @@ function forServer(row: SyncRow): Record<string, unknown> {
 function looksOffline(error: { message?: string; status?: number } | null): boolean {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return true
   const message = error?.message ?? ''
-  return /failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(message)
+  // A request that timed out is the same to the owner as no internet: try again later.
+  return /failed to fetch|networkerror|load failed|network request failed|fetch failed|timed out|timeouterror|aborted/i.test(message)
 }
 
 function looksLikeAuth(error: { code?: string; message?: string; status?: number } | null): boolean {
@@ -129,20 +130,54 @@ async function syncShops({ db, client }: SyncContext): Promise<void> {
   })
 }
 
-/** Up to one batch of waiting rows. People come first, so an entry never arrives before its person. */
-async function collectDirty(db: KhataDB, shopId: string): Promise<{ table: SyncedTable; row: SyncRow }[]> {
-  const batch: { table: SyncedTable; row: SyncRow }[] = []
-  for (const table of SYNCED_TABLES) {
-    if (batch.length >= PUSH_BATCH) break
-    const rows = await tableOf(db, table)
-      .where('_dirty')
-      .equals(1)
-      .filter((row) => row.shop_id === shopId && !row._err)
-      .limit(PUSH_BATCH - batch.length)
-      .toArray()
-    for (const row of rows) batch.push({ table, row })
-  }
-  return batch
+/**
+ * Up to one batch of waiting rows. People come first, so an entry never arrives
+ * before its person. All three tables are read in one transaction: a restore that
+ * commits in between could otherwise put entries in the batch without their people.
+ */
+function collectDirty(db: KhataDB, shopId: string): Promise<{ table: SyncedTable; row: SyncRow }[]> {
+  return db.transaction('r', db.parties, db.ledger_entries, db.cash_entries, async () => {
+    const batch: { table: SyncedTable; row: SyncRow }[] = []
+    for (const { table, wanted } of PUSH_ORDER) {
+      if (batch.length >= PUSH_BATCH) break
+      const rows = await tableOf(db, table)
+        .where('_dirty')
+        .equals(1)
+        .filter((row) => row.shop_id === shopId && !row._err && wanted(row))
+        .limit(PUSH_BATCH - batch.length)
+        .toArray()
+      for (const row of rows) batch.push({ table, row })
+    }
+    return batch
+  })
+}
+
+/** The delete of a person the server already has. */
+const isKnownDelete = (row: SyncRow): boolean => Boolean(row.deleted_at) && row.server_seq !== undefined
+
+/**
+ * The order rows are sent in. A person goes before their entries: the server refuses
+ * an entry whose person it does not have. The delete of a person it already has goes
+ * after the entries. Deleting a person deletes their entries too, and a long khata
+ * does not fit in one push; a device that fetched in between must never find "person
+ * deleted, some entries live". It would take those for entries written behind the
+ * delete's back and bring the person back with half their khata. A step is only
+ * reached when everything before it fitted, so such a delete travels with, or after,
+ * the last of its entries.
+ */
+const PUSH_ORDER: { table: SyncedTable; wanted: (row: SyncRow) => boolean }[] = [
+  { table: 'parties', wanted: (row) => !isKnownDelete(row) },
+  { table: 'ledger_entries', wanted: () => true },
+  { table: 'parties', wanted: isKnownDelete },
+  { table: 'cash_entries', wanted: () => true },
+]
+
+/** Remembers how far this device's clock is from the server's, so edit times can be compared fairly. */
+async function learnClock(db: KhataDB, serverTime: number): Promise<void> {
+  if (!Number.isFinite(serverTime)) return
+  const offset = serverTime - Date.now()
+  setClockOffset(offset)
+  await setMeta(db, 'clockOffset', offset)
 }
 
 async function push(context: SyncContext): Promise<void> {
@@ -158,6 +193,7 @@ async function push(context: SyncContext): Promise<void> {
     if (error) throw stopFor(error)
     const payload = data as PushPayload
     if (payload.min_client > SYNC_PROTOCOL) throw new SyncStop('update')
+    await learnClock(db, payload.server_time)
 
     const sent = new Map(batch.map(({ table, row }) => [`${table}:${row.id}`, row.edited_ms]))
     let settled = 0
@@ -182,10 +218,12 @@ async function push(context: SyncContext): Promise<void> {
   }
 }
 
-async function pull(context: SyncContext): Promise<void> {
+/** Fetches what other devices changed. Returns how many rows the server sent. */
+async function pull(context: SyncContext): Promise<number> {
   const { db, client, shopId } = context
   const cursorKey = `cursor:${shopId}`
   let cursor = (await getMeta<number>(db, cursorKey)) ?? 0
+  let received = 0
 
   for (let page = 0; page < MAX_ROUNDS * 10; page += 1) {
     const { data, error } = await client.rpc('pull_changes', { p_shop: shopId, p_after: cursor, p_limit: PULL_PAGE })
@@ -208,12 +246,18 @@ async function pull(context: SyncContext): Promise<void> {
     })
 
     cursor = payload.next
-    const offset = payload.server_time - Date.now()
-    setClockOffset(offset)
-    await setMeta(db, 'clockOffset', offset)
-    if (!payload.has_more) return
+    received += payload.rows.length
+    await learnClock(db, payload.server_time)
+    if (!payload.has_more) return received
   }
+  return received
 }
+
+/** Sent on `window` when a sync brought deleted people back because they still had a live entry. */
+export const RESTORED_EVENT = 'lk:people-restored'
+
+/** Databases already checked once for hidden entries since the app started. */
+const checkedForHidden = new WeakSet<KhataDB>()
 
 /**
  * One full sync: shop details, then push what this device changed, then pull
@@ -245,12 +289,25 @@ export async function runSync(context: SyncContext, options: { retryRejected?: b
 
     await syncShops(context)
     await push(context)
-    await pull(context)
+    const received = await pull(context)
+    // An entry written here for a person another device deleted (or the other way round)
+    // would be counted nowhere. Bring the person back and send that on.
+    if (received > 0 || !checkedForHidden.has(db)) {
+      checkedForHidden.add(db)
+      const restored = await restoreHiddenEntries(db, shopId)
+      if (restored > 0) {
+        await push(context)
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(RESTORED_EVENT, { detail: restored }))
+      }
+    }
     await setMeta(db, `firstPullDone:${shopId}`, true)
     await setMeta(db, 'lastSyncAt', Date.now())
     return 'ok'
   } catch (error) {
     if (error instanceof SyncStop) return error.outcome
-    return looksOffline(error as { message?: string }) ? 'offline' : 'error'
+    if (looksOffline(error as { message?: string })) return 'offline'
+    // Not the network and not the login: a fault in the app or the data. Leave a trace for whoever looks.
+    console.error('Sync stopped on an unexpected error', error)
+    return 'error'
   }
 }

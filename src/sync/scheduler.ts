@@ -26,16 +26,26 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
+/** The state as it is now, for code that is not a screen. */
+export function getSyncState(): SyncState {
+  return state
+}
+
 export function useSyncState(): SyncState {
   return useSyncExternalStore(subscribe, () => state)
 }
 
+/** 'skipped' means another tab was syncing this khata, so this tab did nothing and learned nothing. */
+export type SyncResult = SyncOutcome | 'skipped'
+
 let context: SyncContext | null = null
-let inFlight: Promise<SyncOutcome> | null = null
+let inFlight: Promise<SyncResult> | null = null
 let queued = false
 let queuedRetry = false
+/** A "try the refused rows again" that a skipped run could not do; the next run does it. */
+let owedRetry = false
 
-async function runOnce(retryRejected: boolean): Promise<SyncOutcome> {
+async function runOnce(retryRejected: boolean): Promise<SyncResult> {
   const current = context
   if (!current) return 'error'
   const work = () => runSync(current, { retryRejected })
@@ -44,13 +54,21 @@ async function runOnce(retryRejected: boolean): Promise<SyncOutcome> {
     const result = await navigator.locks.request(`lk-sync-${current.userId}`, { ifAvailable: true }, (lock) =>
       lock ? work() : null,
     )
-    return result ?? 'ok'
+    return result ?? 'skipped'
   }
   return work()
 }
 
+function startQueued(): void {
+  if (!queued) return
+  const retry = queuedRetry
+  queued = false
+  queuedRetry = false
+  void requestSync({ retryRejected: retry })
+}
+
 /** Starts a sync, or, if one is running, makes sure another follows it. */
-export function requestSync(options: { retryRejected?: boolean } = {}): Promise<SyncOutcome> {
+export function requestSync(options: { retryRejected?: boolean } = {}): Promise<SyncResult> {
   if (!context) return Promise.resolve('error')
   if (inFlight) {
     queued = true
@@ -58,24 +76,41 @@ export function requestSync(options: { retryRejected?: boolean } = {}): Promise<
     return inFlight
   }
   const started = context
+  const retry = Boolean(options.retryRejected) || owedRetry
+  owedRetry = false
   setState({ running: true })
-  inFlight = runOnce(Boolean(options.retryRejected))
-    .catch((): SyncOutcome => 'error')
-    .then(async (outcome) => {
+  inFlight = runOnce(retry)
+    .catch((): SyncResult => 'error')
+    .then((outcome) => {
       inFlight = null
-      // The account may have been switched or logged out while this ran.
-      if (context !== started) return outcome
-      const lastSyncAt = outcome === 'ok' ? Date.now() : state.lastSyncAt
-      setState({ running: false, outcome, lastSyncAt })
-      if (queued) {
-        const retry = queuedRetry
-        queued = false
-        queuedRetry = false
-        void requestSync({ retryRejected: retry })
+      if (context !== started) {
+        // The account was switched or logged out while this ran. Its result belongs to
+        // nobody now, but a sync asked for by the new account must still start.
+        if (context) startQueued()
+        return outcome
       }
+      if (outcome === 'skipped') {
+        // Nothing was sent or fetched here: keep whatever the screen last knew to be true.
+        owedRetry = retry
+        setState({ running: false })
+      } else {
+        const lastSyncAt = outcome === 'ok' ? Date.now() : state.lastSyncAt
+        setState({ running: false, outcome, lastSyncAt })
+      }
+      startQueued()
       return outcome
     })
   return inFlight
+}
+
+/**
+ * A sync that starts after this call and is waited for to the end. Used before
+ * logging out: a run already under way may have read the khata before the last
+ * entry was written, so its result says nothing about that entry.
+ */
+export async function syncNow(): Promise<SyncResult> {
+  for (let turn = 0; turn < 5 && inFlight; turn += 1) await inFlight
+  return requestSync()
 }
 
 /**
@@ -87,6 +122,7 @@ export function startSync(next: SyncContext): () => void {
   context = next
   queued = false
   queuedRetry = false
+  owedRetry = false
   setState({ running: false, outcome: null, lastSyncAt: null })
 
   void (async () => {

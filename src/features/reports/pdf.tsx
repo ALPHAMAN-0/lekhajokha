@@ -31,8 +31,11 @@ export function usePdfExport(): { exportPdf: (job: PdfJob) => void; busy: boolea
         await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
         if (!sheetRef.current) throw new Error('sheet missing')
         await elementToPdf(sheetRef.current, job.fileName, job.title)
-      } catch {
-        toast(t('pdfFailed'), 'error')
+      } catch (error) {
+        console.error('The PDF could not be made', error)
+        // After an update the open page still asks for files of the old version, which are gone.
+        const stale = error instanceof Error && /dynamically imported module|module script/i.test(error.message)
+        toast(t(stale ? 'pdfReload' : 'pdfFailed'), 'error')
       } finally {
         working.current = false
         setJob(null)

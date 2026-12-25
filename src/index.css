@@ -244,17 +244,18 @@
   /* The three columns of a ledger row: what it was, then the two amount columns. */
   .ledger-cols {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 5.5rem 5.5rem;
+    /* Never more than about a third each: with large text the fixed widths would leave no room for the words. */
+    grid-template-columns: minmax(0, 1fr) min(5.5rem, 31%) min(5.5rem, 31%);
     align-items: center;
   }
   @media (max-width: 359px) {
     .ledger-cols {
-      grid-template-columns: minmax(0, 1fr) 4.4rem 4.4rem;
+      grid-template-columns: minmax(0, 1fr) min(4.4rem, 31%) min(4.4rem, 31%);
     }
   }
   @media (min-width: 640px) {
     .ledger-cols {
-      grid-template-columns: minmax(0, 1fr) 7rem 7rem;
+      grid-template-columns: minmax(0, 1fr) min(7rem, 31%) min(7rem, 31%);
     }
   }
 

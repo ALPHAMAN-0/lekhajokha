@@ -3,6 +3,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Logo } from '../../app/AppShell'
 import { useSession } from '../../app/session'
+import { clean } from '../../db/repo'
 import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
 import { Button, Field, Page, TopBar, usePageTitle } from '../../ui/kit'
@@ -182,7 +183,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
 export function SetupShop() {
   const { t } = useI18n()
   usePageTitle(t('setupTitle'))
-  const { createShop, user } = useSession()
+  const { createShop, user, cloud, signOut } = useSession()
+  const navigate = useNavigate()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<DictKey | null>(null)
@@ -190,7 +192,8 @@ export function SetupShop() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (name.trim() === '') return setError('errShopName')
+    // Judged as it will be stored: a name of nothing but characters that cannot be kept is no name.
+    if (clean(name, 80) === '') return setError('errShopName')
     setError(null)
     setBusy(true)
     const problem = await createShop(name)
@@ -228,7 +231,61 @@ export function SetupShop() {
         <Button type="submit" size="lg" block busy={busy}>
           {t('startKhata')}
         </Button>
+        {/* Someone who logged in with the wrong address must be able to leave without making a shop for it. */}
+        {cloud && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              await signOut(true)
+              // Back to the first screen, not to the form the address bar still names.
+              navigate('/', { replace: true })
+            }}
+            className="press mx-auto block min-h-11 px-4 font-medium text-ink-soft underline underline-offset-4"
+          >
+            {t('logOut')}
+          </button>
+        )}
       </form>
+    </div>
+  )
+}
+
+/** Shown when the khata cannot be put on screen. It says the data is not gone, and offers another try. */
+export function TroubleScreen() {
+  const { t } = useI18n()
+  usePageTitle(t('troubleTitle'))
+  const { trouble, retry, cloud, signOut } = useSession()
+  const navigate = useNavigate()
+  return (
+    <div className="min-h-dvh">
+      <div className="cloth stitch px-7 pt-[calc(2.5rem+env(safe-area-inset-top))] pb-14">
+        <div className="mx-auto max-w-md">
+          <div className="flex items-start justify-between">
+            <Logo className="size-14" />
+            <LanguageToggle />
+          </div>
+          <h1 className="foil mt-5 font-display text-3xl font-bold">{t('troubleTitle')}</h1>
+        </div>
+      </div>
+      <div role="alert" className="ledger-page animate-rise relative mx-auto -mt-8 w-[calc(100%-2rem)] max-w-md space-y-4 p-5">
+        <p className="text-ink-soft">{t(trouble === 'shop' ? 'troubleShop' : 'troubleDatabase')}</p>
+        <Button size="lg" block onClick={retry}>
+          {t('retry')}
+        </Button>
+        {cloud && trouble === 'shop' && (
+          <button
+            type="button"
+            onClick={async () => {
+              await signOut(true)
+              navigate('/', { replace: true })
+            }}
+            className="press mx-auto block min-h-11 px-4 font-medium text-ink-soft underline underline-offset-4"
+          >
+            {t('logOut')}
+          </button>
+        )}
+      </div>
     </div>
   )
 }

@@ -150,10 +150,12 @@ interface SheetProps {
   onClose: () => void
   title: string
   children: ReactNode
+  /** While true the sheet cannot be closed: the work it started goes on whether or not it is on screen. */
+  locked?: boolean
 }
 
 /** A panel that slides up from the bottom on a phone and sits in the middle on a wide screen. */
-export function Sheet({ open, onClose, title, children }: SheetProps) {
+export function Sheet({ open, onClose, title, children, locked }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -167,14 +169,21 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
     <dialog
       ref={ref}
       aria-label={title}
-      onClose={onClose}
+      onCancel={(event) => {
+        if (locked) event.preventDefault()
+      }}
+      onClose={() => {
+        // Some browsers close on a second Escape whatever the page says. Put a locked sheet back.
+        if (locked && open) ref.current?.showModal()
+        else onClose()
+      }}
       onClick={(event) => {
-        if (event.target === ref.current) onClose()
+        if (event.target === ref.current && !locked) onClose()
       }}
       className="fixed inset-x-0 top-auto bottom-0 m-0 w-full sm:inset-0 sm:m-auto sm:h-fit sm:max-w-md"
     >
       {open && (
-        <div className="animate-sheet rounded-t-3xl bg-paper px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-lift sm:rounded-3xl sm:pt-5">
+        <div className="animate-sheet max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl bg-paper px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-lift sm:rounded-3xl sm:pt-5">
           <div className="mx-auto mb-3 h-1.5 w-11 rounded-full bg-rule sm:hidden" aria-hidden />
           <h2 className="mb-3 font-display text-xl font-semibold">{title}</h2>
           {children}
@@ -199,10 +208,10 @@ interface ConfirmProps {
 export function Confirm({ open, title, body, confirmLabel, cancelLabel, danger, busy, onConfirm, onClose }: ConfirmProps) {
   const { t } = useI18n()
   return (
-    <Sheet open={open} onClose={onClose} title={title}>
+    <Sheet open={open} onClose={onClose} title={title} locked={busy}>
       <div className="text-ink-soft">{body}</div>
       <div className="mt-5 grid grid-cols-2 gap-3">
-        <Button variant="line" onClick={onClose}>
+        <Button variant="line" onClick={onClose} disabled={busy}>
           {cancelLabel ?? t('cancel')}
         </Button>
         <Button variant={danger ? 'due' : 'gold'} busy={busy} onClick={onConfirm}>
@@ -252,8 +261,10 @@ export function Segmented<T extends string>({ label, value, options, onChange, c
 }
 
 /**
- * The colour of a balance: red while money is due, green once it is paid in full
- * (or paid ahead), and grey when nothing has been written for the person yet.
+ * The colour of a balance. Red is money still to come to the shop. Green is
+ * everything else that has entries: paid off, paid in advance, or (for a
+ * supplier) money the shop will give, the same green as the "will give" total
+ * on the home screen. Grey is a page nobody has written on yet.
  */
 export function balanceTone(balance: number, hasEntries: boolean): string {
   if (balance > 0) return 'text-due'

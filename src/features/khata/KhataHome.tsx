@@ -3,12 +3,13 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Logo, SyncChip } from '../../app/AppShell'
 import { useKhata } from '../../app/session'
-import { useBalances, useLedgerEntries, useParties } from '../../db/hooks'
+import { useBalances, useKhataFetched, useLedgerEntries, useParties } from '../../db/hooks'
 import { dueTotals } from '../../domain/ledger'
 import { toLatinDigits } from '../../domain/money'
 import type { Party, PartyType } from '../../domain/types'
 import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
+import { useSyncState } from '../../sync/scheduler'
 import { Avatar, balanceTone, cx, Empty, Segmented, stagger, usePageTitle } from '../../ui/kit'
 
 /** The word under a balance: due, advance, you owe or settled. */
@@ -28,6 +29,8 @@ export function KhataHome() {
   const [params, setParams] = useSearchParams()
   const type: PartyType = params.get('type') === 'supplier' ? 'supplier' : 'customer'
   const [query, setQuery] = useState('')
+  const fetched = useKhataFetched()
+  const sync = useSyncState()
 
   const totals = useMemo(() => dueTotals(parties ?? [], balances), [parties, balances])
 
@@ -52,10 +55,11 @@ export function KhataHome() {
   }, [parties])
 
   const visible = useMemo(() => {
+    // Digits are compared in one script, so "রহিম ২" is found whether it is typed with Bangla or English digits.
     const needle = toLatinDigits(query.trim().toLowerCase())
     return (parties ?? [])
       .filter((party) => party.type === type)
-      .filter((party) => needle === '' || party.name.toLowerCase().includes(needle) || toLatinDigits(party.phone).includes(needle))
+      .filter((party) => needle === '' || toLatinDigits(party.name.toLowerCase()).includes(needle) || toLatinDigits(party.phone).includes(needle))
       .sort((a, b) => {
         const left = lastDay.get(a.id) ?? `0|${a.created_at}`
         const right = lastDay.get(b.id) ?? `0|${b.created_at}`
@@ -63,7 +67,10 @@ export function KhataHome() {
       })
   }, [parties, type, query, lastDay])
 
-  const loading = parties === undefined || entries === undefined
+  const loading = parties === undefined || entries === undefined || fetched === undefined
+  // On a device that has not fetched the account's khata yet, an empty list is not "nothing written".
+  const arriving = fetched === false
+  const stuck = arriving && !sync.running && sync.outcome !== null && sync.outcome !== 'ok'
   const addLabel = t(type === 'customer' ? 'addCustomer' : 'addSupplier')
   const addHref = `/party/new?type=${type}`
 
@@ -98,14 +105,18 @@ export function KhataHome() {
           className="mt-4"
           label={`${t('customers')} / ${t('suppliers')}`}
           value={type}
-          onChange={(next) => setParams(next === 'customer' ? {} : { type: next }, { replace: true })}
+          onChange={(next) => {
+            // The search belongs to the list it was typed over.
+            setQuery('')
+            setParams(next === 'customer' ? {} : { type: next }, { replace: true })
+          }}
           options={[
             { value: 'customer', label: `${t('customers')} · ${num(counts.customer)}` },
             { value: 'supplier', label: `${t('suppliers')} · ${num(counts.supplier)}` },
           ]}
         />
 
-        {counts[type] > 3 && (
+        {(counts[type] > 3 || query !== '') && (
           <div className="relative mt-3">
             <Search className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-ink-mute" aria-hidden />
             <input
@@ -130,7 +141,13 @@ export function KhataHome() {
           </div>
         )}
 
-        {!loading && visible.length === 0 && query === '' && (
+        {!loading && visible.length === 0 && query === '' && arriving && (
+          <div role="status">
+            <Empty title={t(stuck ? 'firstPullStuck' : 'firstPullTitle')} body={t(stuck ? 'firstPullStuckBody' : 'firstPullBody')} />
+          </div>
+        )}
+
+        {!loading && visible.length === 0 && query === '' && !arriving && (
           <Empty
             title={t(type === 'customer' ? 'noCustomers' : 'noSuppliers')}
             body={t(type === 'customer' ? 'noCustomersBody' : 'noSuppliersBody')}
@@ -169,7 +186,8 @@ export function KhataHome() {
         )}
       </div>
 
-      {(visible.length > 0 || query !== '') && (
+      {/* Also while the khata is still on its way: a shop with no internet must still be able to write. */}
+      {(visible.length > 0 || query !== '' || (!loading && arriving)) && (
         <Link
           to={addHref}
           className="press fixed right-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 inline-flex min-h-14 items-center gap-2 rounded-full bg-gold px-5 font-display text-[1.05rem] font-semibold text-ink shadow-lift lg:right-10 lg:bottom-10"

@@ -62,6 +62,9 @@ export function ReportsPage() {
     return { receivables: get, payables: give }
   }, [parties, balances])
 
+  // Until the khata is read, every total would be zero: a report (or its PDF) must not show that as fact.
+  if (cash === undefined || ledger === undefined || parties === undefined) return null
+
   const rangeText = range.from === range.to ? day(range.from) : `${day(range.from)} – ${day(range.to)}`
   const quiet = report.days.length === 0 && report.creditSales === 0 && report.creditPurchases === 0
 
@@ -121,11 +124,11 @@ export function ReportsPage() {
         <section className="ledger-page animate-rise mt-4 grid grid-cols-2">
           <div className="px-4 py-4">
             <p className="font-display font-semibold text-ink-soft">{t('totalIn')}</p>
-            <p className="figure truncate text-[1.8rem] leading-tight text-paid">{money(report.cash.in)}</p>
+            <p className="figure text-[clamp(1.25rem,6.8vw,1.8rem)] leading-tight break-all text-paid">{money(report.cash.in)}</p>
           </div>
           <div className="border-l border-rule px-4 py-4">
             <p className="font-display font-semibold text-ink-soft">{t('totalOut')}</p>
-            <p className="figure truncate text-[1.8rem] leading-tight text-due">{money(report.cash.out)}</p>
+            <p className="figure text-[clamp(1.25rem,6.8vw,1.8rem)] leading-tight break-all text-due">{money(report.cash.out)}</p>
           </div>
           <div className="col-span-2 flex items-baseline justify-between gap-3 border-t border-rule bg-paper-deep/50 px-4 py-3">
             <p className="font-display font-semibold text-ink-soft">{t('closingCash')}</p>
@@ -287,10 +290,11 @@ function ReportSheet({ shop, report, rangeText, receivables, payables }: ReportS
       )}
 
       {[
-        { title: t('dueList'), items: receivables },
-        { title: t('payList'), items: payables },
+        // The same colours as on screen: red for money to come in, green for money to give.
+        { title: t('dueList'), items: receivables, color: '#b4281e' },
+        { title: t('payList'), items: payables, color: '#17694a' },
       ].map(
-        ({ title, items }) =>
+        ({ title, items, color }) =>
           items.length > 0 && (
             <div key={title}>
               <div style={heading}>{title}</div>
@@ -300,7 +304,7 @@ function ReportSheet({ shop, report, rangeText, receivables, payables }: ReportS
                     <tr key={party.id}>
                       <td>{party.name}</td>
                       <td>{party.phone}</td>
-                      <td className="num">{money(balance)}</td>
+                      <td className="num" style={{ color }}>{money(balance)}</td>
                     </tr>
                   ))}
                 </tbody>

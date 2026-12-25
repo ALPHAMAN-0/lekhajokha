@@ -1,7 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AppShell, Splash } from './app/AppShell'
+import { ErrorBoundary } from './app/ErrorBoundary'
 import { SessionProvider, useSession } from './app/session'
-import { AuthPage, SetupShop, Welcome } from './features/auth/AuthScreens'
+import { AuthPage, SetupShop, TroubleScreen, Welcome } from './features/auth/AuthScreens'
 import { CalculatorPage } from './features/calculator/CalculatorPage'
 import { CashForm } from './features/cash/CashForm'
 import { CashPage } from './features/cash/CashPage'
@@ -18,6 +19,8 @@ function Screens() {
   const { status } = useSession()
 
   if (status === 'loading') return <Splash />
+
+  if (status === 'trouble') return <TroubleScreen />
 
   if (status === 'signedOut') {
     return (
@@ -56,13 +59,15 @@ function Screens() {
 export default function App() {
   return (
     <I18nProvider>
-      <ToastProvider>
-        <SessionProvider>
-          <BrowserRouter>
-            <Screens />
-          </BrowserRouter>
-        </SessionProvider>
-      </ToastProvider>
+      <ErrorBoundary>
+        <ToastProvider>
+          <SessionProvider>
+            <BrowserRouter>
+              <Screens />
+            </BrowserRouter>
+          </SessionProvider>
+        </ToastProvider>
+      </ErrorBoundary>
     </I18nProvider>
   )
 }

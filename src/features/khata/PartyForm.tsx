@@ -3,7 +3,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useKhata } from '../../app/session'
 import { useParty, usePartyEntries } from '../../db/hooks'
-import { createParty, deleteParty, updateParty } from '../../db/repo'
+import { clean, createParty, deleteParty, updateParty } from '../../db/repo'
 import type { Party, PartyType } from '../../domain/types'
 import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
@@ -45,7 +45,7 @@ function PartyFormInner({ party, initialType }: { party: Party | null; initialTy
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     const problems: typeof errors = {}
-    if (name.trim() === '') problems.name = 'errName'
+    if (clean(name, 80) === '') problems.name = 'errName'
     if (!isPlausiblePhone(phone)) problems.phone = 'errPhone'
     setErrors(problems)
     if (problems.name || problems.phone) return

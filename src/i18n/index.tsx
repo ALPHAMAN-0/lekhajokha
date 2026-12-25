@@ -37,7 +37,8 @@ export function translate(lang: Lang, key: DictKey, values?: Record<string, stri
   let text: string = DICTS[lang][key]
   if (values) {
     for (const [name, value] of Object.entries(values)) {
-      text = text.replaceAll(`{${name}}`, String(value))
+      // A function, so that "$" in a name is not read as a replacement pattern.
+      text = text.replaceAll(`{${name}}`, () => String(value))
     }
   }
   return text

@@ -39,7 +39,7 @@ export function PartyPage() {
   const party = useParty(partyId)
   const entries = usePartyEntries(partyId)
   const [reminding, setReminding] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [notice, setNotice] = useState<'copied' | 'copyFailed' | 'shareFailed' | null>(null)
   const [limit, setLimit] = useState(FIRST_ROWS)
   const { exportPdf, busy: pdfBusy, portal } = usePdfExport()
 
@@ -99,7 +99,8 @@ export function PartyPage() {
             </div>
           </div>
           {party.note && <p className="mt-3 border-t border-rule pt-3 text-[0.92rem] text-ink-soft">{party.note}</p>}
-          <div className="mt-4 grid grid-cols-3 gap-2">
+          {/* Three across when they fit; with large text they drop under each other instead of running into each other. */}
+          <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(5.4rem,1fr))] gap-2">
             <Button variant="line" icon={<BellRing className="size-[1.15rem]" aria-hidden />} onClick={remind}>
               {t('remind')}
             </Button>
@@ -193,7 +194,7 @@ export function PartyPage() {
         open={reminding}
         onClose={() => {
           setReminding(false)
-          setCopied(false)
+          setNotice(null)
         }}
         title={t('reminderTitle')}
       >
@@ -210,21 +211,21 @@ export function PartyPage() {
             </Button>
           )}
           {canShare() && (
-            <Button variant="line" icon={<Share2 className="size-5" aria-hidden />} onClick={() => void shareText(message, t('reminderTitle'))}>
+            <Button variant="line" icon={<Share2 className="size-5" aria-hidden />} onClick={async () => setNotice((await shareText(message, t('reminderTitle'))) === 'failed' ? 'shareFailed' : null)}>
               {t('viaShare')}
             </Button>
           )}
           <Button
             variant="line"
             icon={<Copy className="size-5" aria-hidden />}
-            onClick={async () => setCopied(await copyText(message))}
+            onClick={async () => setNotice((await copyText(message)) ? 'copied' : 'copyFailed')}
           >
             {t('copyText')}
           </Button>
         </div>
         {/* Said here, inside the sheet: a message behind an open sheet cannot be seen or heard. */}
-        <p role="status" className="mt-3 min-h-6 text-center font-medium text-paid">
-          {copied ? t('copied') : ''}
+        <p role="status" className={cx('mt-3 min-h-6 text-center font-medium', notice === 'copied' ? 'text-paid' : 'text-due')}>
+          {notice ? t(notice) : ''}
         </p>
       </Sheet>
 
@@ -272,7 +273,10 @@ function StatementSheet({ party, shop, rows, balance }: StatementSheetProps) {
               </td>
               <td className="num" style={{ color: '#b4281e' }}>{entry.direction === 'gave' ? amount(entry.amount_poisha) : ''}</td>
               <td className="num" style={{ color: '#17694a' }}>{entry.direction === 'got' ? amount(entry.amount_poisha) : ''}</td>
-              <td className="num">{money(after)}</td>
+              {/* The amount has no sign, so the word says which way it points, in the app's colours. */}
+              <td className="num" style={{ whiteSpace: 'nowrap' }}>
+                {money(after)} <span style={{ fontSize: '0.78em', color: after > 0 ? '#b4281e' : '#17694a' }}>{t(balanceWord(party, after))}</span>
+              </td>
             </tr>
           ))}
         </tbody>

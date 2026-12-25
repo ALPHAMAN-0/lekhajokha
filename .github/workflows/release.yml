@@ -30,6 +30,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # This job runs gradlew with the signing key at hand. First make sure the wrapper
+      # in the repository is a genuine Gradle wrapper, not a file slipped in by a change.
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
       - uses: actions/setup-node@v7
         with:
           node-version: 22

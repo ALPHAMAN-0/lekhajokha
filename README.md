@@ -43,6 +43,8 @@ The app draws its screens with **Android System WebView**. If it opens to an emp
 - A balance is never stored. It is always worked out from the entries: *gave* minus *got*. A positive balance means the person owes the shop.
 - **The cash book is worked out too.** It shows your own cash entries plus the ledger payments that moved cash: money received from a customer is cash in, and money paid to a supplier is cash out. Selling or buying on credit moves no cash, so it does not appear there. A payment is typed once, in the person's khata.
 - Deleting hides a row and remembers that it was deleted, so the delete reaches your other devices too.
+- Deleting a person deletes their entries with them, so their payments leave the cash book as well. The app says so before it deletes.
+- **Money never goes out of sight.** If one device deletes a person while another device, not yet in sync, writes a new entry for them, the person comes back with their entries the next time the devices sync. You can then delete them again, knowing about the entry.
 
 ## Cloud sync and accounts
 
@@ -51,14 +53,15 @@ The APK on the releases page and the website use accounts. You sign up with an e
 - Each shop owner sees only their own shop; the database enforces this on every row.
 - An entry is saved on the device first and sent when there is internet. The **More** screen shows whether anything is still waiting.
 - If two devices change the same entry, the later change wins and the other version is kept in a history table.
+- On a new device the home screen says the khata is on its way until it has been fetched once, so an empty list is never mistaken for a lost khata.
 - If you used version 1.0 on a device (it had no accounts), its khata is added to the first account that signs up or logs in on that device.
-- The email address is not checked and there is no "forgot password" yet. Type the address carefully and keep the password safe.
+- The email address is not checked and there is no "forgot password" yet. Type the address carefully and keep the password safe. Because nothing is checked, anyone can open an account, and the sign-up form tells whether an address already has one. If you run your own copy for the public, turn on **Confirm email** or a CAPTCHA in Supabase's **Authentication** settings.
 - A copy of the app built **without** the cloud settings has no login. The khata stays on the device and backup files are the way to move it.
 
 To turn it on for your own copy:
 
 1. Create a Supabase project.
-2. Run [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) in the project's SQL editor.
+2. Run the files in [`supabase/migrations`](supabase/migrations) in the project's SQL editor, in the order of their numbers: `0001_init.sql`, then `0002_limits.sql`. When a later version of the app adds a file, run the new one.
 3. In **Authentication**, set **Site URL** to the address of your website. Then either turn **Confirm email** off or connect your own email service: Supabase's built-in sender only delivers to the addresses of your own team.
 4. Copy `.env.example` to `.env.local` and fill in the project URL and the publishable key. For the APK built by GitHub Actions, set the same two values as the repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
 
@@ -78,7 +81,7 @@ npm run dev        # http://localhost:5173
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Start the app for development |
-| `npm test` | Run the tests (money and ledger maths, the local database, and the cloud schema's access rules) |
+| `npm test` | Run the tests (money and ledger maths, the local database, backup files, sync, and the cloud schema's access rules) |
 | `npm run lint` | Check the code with oxlint |
 | `npm run typecheck` | Check the types |
 | `npm run build` | Build the website into `dist/` |
@@ -128,6 +131,8 @@ android/       Capacitor Android project
 - **No payments.** Lekhajokha records money; it does not move it. There is no wallet, QR payment or bank link.
 - **One shop per account.**
 - **Backup files are not locked with a password.** Keep them somewhere private.
+- **Restoring a file never deletes anything.** Where the file and the khata both have an entry, the one edited later is kept, and the app tells you how many entries the file would change before it changes them.
+- **Android's own backup is switched off for the app**, so the khata and the saved login are not copied to a Google account or to another phone. Use your account, or a backup file, to move the khata.
 - **Reminders are sent by you**, from your own WhatsApp or SMS app. The app sends nothing on its own.
 - Lekhajokha is an independent open-source project. It is not connected to any other khata app or company.
 

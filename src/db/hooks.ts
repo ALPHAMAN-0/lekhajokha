@@ -3,7 +3,8 @@ import { useMemo } from 'react'
 import { useKhata, useSession } from '../app/session'
 import { balancesByParty } from '../domain/ledger'
 import type { CashEntry, LedgerEntry, Party } from '../domain/types'
-import { countPending, listCashEntries, listLedgerEntries, listParties, listPartyEntries } from './repo'
+import { getMeta } from './database'
+import { countPending, listCashEntries, listLedgerEntries, listParties, listPartyEntries, listRefused, type RefusedRows } from './repo'
 
 /**
  * Live views of the open khata. Each one re-reads by itself when the data
@@ -47,6 +48,24 @@ export function usePartyMap(parties: Party[] | undefined): Map<string, Party> {
 
 export function useBalances(entries: LedgerEntry[] | undefined): Map<string, number> {
   return useMemo(() => balancesByParty(entries ?? []), [entries])
+}
+
+/**
+ * Has this device fetched the account's khata from the cloud at least once?
+ * Until it has, an empty list means "not here yet", not "nothing written".
+ * `undefined` while that is being read. Always true in a copy without accounts.
+ */
+export function useKhataFetched(): boolean | undefined {
+  const { db, shopId } = useKhata()
+  const { cloud } = useSession()
+  const done = useLiveQuery(async () => (cloud ? Boolean(await getMeta<boolean>(db, `firstPullDone:${shopId}`)) : true), [db, shopId, cloud])
+  return cloud ? done : true
+}
+
+/** The rows the server refused. Empty until read. */
+export function useRefused(): RefusedRows {
+  const { db } = useKhata()
+  return useLiveQuery(() => listRefused(db), [db]) ?? { parties: [], ledger: [], cash: [] }
 }
 
 /**

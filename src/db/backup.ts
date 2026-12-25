@@ -12,11 +12,21 @@ import { listCashEntries, listLedgerEntries, listParties, nextEditTime } from '.
  * as ordinary edits, so they sync to the cloud like anything typed by hand.
  */
 
-const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+// The cloud writes ids in lower case. An id in capitals would come back as a second copy of the same row.
+const uuid = z
+  .string()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+  .transform((value) => value.toLowerCase())
 const timestamp = z.string().max(40).refine((value) => !Number.isNaN(Date.parse(value)))
 const day = z.string().refine(isValidDay)
 const amount = z.number().int().min(1).max(MAX_POISHA)
-const editTime = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER)
+// A file cannot claim an edit from the future: such a row would win against everything, for ever.
+const editTime = z
+  .number()
+  .int()
+  .min(1)
+  .max(Number.MAX_SAFE_INTEGER)
+  .transform((value) => Math.min(value, nextEditTime()))
 // Text from a file is cleaned of characters the cloud database cannot store.
 const text = (max: number) => z.string().max(max).transform(storable)
 const personName = z.string().max(400).transform(storable).pipe(z.string().trim().min(1).max(80))
@@ -85,6 +95,16 @@ export async function buildBackup(db: KhataDB, shop: Shop): Promise<Backup> {
   }
 }
 
+/** Why a file was refused: made by a newer version of the app, or not a backup at all. */
+export function backupProblem(text: string): 'newer' | 'invalid' {
+  try {
+    const raw = JSON.parse(text) as { app?: unknown; format?: unknown } | null
+    return raw && raw.app === 'lekhajokha' && typeof raw.format === 'number' && raw.format > 1 ? 'newer' : 'invalid'
+  } catch {
+    return 'invalid'
+  }
+}
+
 /** Reads a backup file. Returns null if the text is not a valid Lekhajokha backup. */
 export function parseBackup(text: string): Backup | null {
   try {
@@ -111,18 +131,29 @@ function merge<T extends Stored>(local: T | undefined, incoming: T): T | null {
   return null
 }
 
-/** Adds the backup's rows to the open shop. Returns how many rows were added or updated. */
-export async function restoreBackup(db: KhataDB, shopId: string, backup: Backup): Promise<number> {
-  let changed = 0
-  await db.transaction('rw', db.parties, db.ledger_entries, db.cash_entries, async () => {
+/** What a restore does: rows that are new here, and rows already here that the file's copy replaces. */
+export interface RestoreCount {
+  added: number
+  replaced: number
+}
+
+async function applyBackup(db: KhataDB, shopId: string, backup: Backup, write: boolean): Promise<RestoreCount> {
+  const count: RestoreCount = { added: 0, replaced: 0 }
+  const tally = (local: Stored | undefined) => {
+    // A row that is live here and changes is a replacement: the owner must be told before it happens.
+    if (local && !local.deleted_at) count.replaced += 1
+    else count.added += 1
+  }
+  await db.transaction(write ? 'rw' : 'r', db.parties, db.ledger_entries, db.cash_entries, async () => {
     const knownParties = new Set<string>()
 
     for (const row of backup.parties) {
       const incoming: Party = { ...row, shop_id: shopId, deleted_at: null }
-      const next = merge(await db.parties.get([shopId, row.id]), incoming)
+      const local = await db.parties.get([shopId, row.id])
+      const next = merge(local, incoming)
       if (next) {
-        await db.parties.put(next)
-        changed += 1
+        if (write) await db.parties.put(next)
+        tally(local)
       }
       knownParties.add(row.id)
     }
@@ -134,21 +165,34 @@ export async function restoreBackup(db: KhataDB, shopId: string, backup: Backup)
         if (!party || party.deleted_at) continue
       }
       const incoming: LedgerEntry = { ...row, shop_id: shopId, deleted_at: null }
-      const next = merge(await db.ledger_entries.get([shopId, row.id]), incoming)
+      const local = await db.ledger_entries.get([shopId, row.id])
+      const next = merge(local, incoming)
       if (next) {
-        await db.ledger_entries.put(next)
-        changed += 1
+        if (write) await db.ledger_entries.put(next)
+        tally(local)
       }
     }
 
     for (const row of backup.cash_entries) {
       const incoming: CashEntry = { ...row, shop_id: shopId, deleted_at: null }
-      const next = merge(await db.cash_entries.get([shopId, row.id]), incoming)
+      const local = await db.cash_entries.get([shopId, row.id])
+      const next = merge(local, incoming)
       if (next) {
-        await db.cash_entries.put(next)
-        changed += 1
+        if (write) await db.cash_entries.put(next)
+        tally(local)
       }
     }
   })
-  return changed
+  return count
+}
+
+/** What restoring this file would do to the open shop, without changing anything. */
+export function previewRestore(db: KhataDB, shopId: string, backup: Backup): Promise<RestoreCount> {
+  return applyBackup(db, shopId, backup, false)
+}
+
+/** Adds the backup's rows to the open shop. Returns how many rows were added or updated. */
+export async function restoreBackup(db: KhataDB, shopId: string, backup: Backup): Promise<number> {
+  const count = await applyBackup(db, shopId, backup, true)
+  return count.added + count.replaced
 }

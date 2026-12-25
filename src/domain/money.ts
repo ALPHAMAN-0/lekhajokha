@@ -33,7 +33,8 @@ export function parseAmount(input: string): number | null {
 /** Turns a calculator result (in taka) into poisha, or null if it cannot be an entry amount. */
 export function takaToPoisha(taka: number): number | null {
   if (!Number.isFinite(taka)) return null
-  const poisha = Math.round((taka + Number.EPSILON) * 100)
+  // 10.075 * 100 is 1007.4999999999999 in binary. Rounding to six decimals first puts it back on 1007.5.
+  const poisha = Math.round(Number((taka * 100).toFixed(6)))
   return poisha >= 1 && poisha <= MAX_POISHA ? poisha : null
 }
 

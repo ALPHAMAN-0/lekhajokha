@@ -1,7 +1,16 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+        No Android backup: it would copy the khata and the saved login to the phone's
+        Google account, and to any phone restored from it. The khata is backed up by the
+        app itself, to the owner's account or to a backup file. The rules file says the
+        same for Android 12 and later, where allowBackup alone no longer covers a transfer
+        from phone to phone.
+    -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

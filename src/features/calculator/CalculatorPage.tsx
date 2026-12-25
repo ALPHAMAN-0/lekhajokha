@@ -4,7 +4,7 @@ import { evaluate, hasOperation, prettyExpression } from '../../domain/calc'
 import { formatCalc, localDigits } from '../../domain/money'
 import { useI18n } from '../../i18n'
 import { AmountPad } from '../../ui/AmountPad'
-import { IconButton, Page, TopBar } from '../../ui/kit'
+import { cx, IconButton, Page, TopBar } from '../../ui/kit'
 
 interface TapeLine {
   id: number
@@ -50,6 +50,13 @@ export function CalculatorPage() {
 
   const live = evaluate(expression)
   const working = hasOperation(expression)
+  // A number still being typed is shown as typed: "12." and "12.0" would otherwise both read "12".
+  const typing = !working && /\.\d*0$|\.$/.test(expression)
+  const shown = typing
+    ? localDigits(expression, lang)
+    : live !== null
+      ? formatCalc(live, lang)
+      : localDigits(expression === '' ? '0' : prettyExpression(expression), lang)
 
   return (
     <>
@@ -78,11 +85,11 @@ export function CalculatorPage() {
             <li ref={tapeEnd} aria-hidden />
           </ul>
           <div className="border-t-2 border-rule px-4 pt-2 pb-4 text-right" aria-live="polite">
-            <p className="figure h-6 truncate text-base font-medium text-ink-mute" dir="ltr">
-              {working ? localDigits(prettyExpression(expression), lang) : ' '}
+            <p className="figure flex h-6 justify-end overflow-hidden text-base font-medium text-ink-mute" dir="ltr">
+              <span className="whitespace-nowrap">{working ? localDigits(prettyExpression(expression), lang) : ' '}</span>
             </p>
-            <p className="figure truncate text-[2.8rem] leading-none text-ink" dir="ltr">
-              {live !== null ? formatCalc(live, lang) : localDigits(expression === '' ? '0' : prettyExpression(expression), lang)}
+            <p className={cx('figure flex justify-end overflow-hidden leading-none text-ink', shown.length > 11 ? 'text-[2rem]' : 'text-[2.8rem]')} dir="ltr">
+              <span className="whitespace-nowrap">{shown}</span>
             </p>
           </div>
         </div>

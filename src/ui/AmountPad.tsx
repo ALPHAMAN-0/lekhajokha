@@ -1,7 +1,8 @@
 import { Delete } from 'lucide-react'
 import { useCallback, useRef, type KeyboardEvent } from 'react'
 import { evaluate, hasOperation, pressKey, prettyExpression, type CalcKey } from '../domain/calc'
-import { localDigits, takaToPoisha } from '../domain/money'
+import { localDigits, MAX_POISHA, takaToPoisha } from '../domain/money'
+import type { Lang } from '../domain/types'
 import { useI18n } from '../i18n'
 import { cx } from './kit'
 
@@ -150,6 +151,19 @@ interface AmountDisplayProps {
   label: string
 }
 
+/**
+ * A number with a decimal point, as it is being typed: grouped like money, with
+ * the point and the zeros typed so far. A formatted amount would show "12." and
+ * "12.0" as "12", and the person could not tell their key press was taken.
+ */
+function typedNumber(expression: string, lang: Lang, amount: (poisha: number) => string): string | null {
+  const match = /^(\d*)\.(\d*)$/.exec(expression)
+  if (!match) return null
+  const whole = Number(match[1] || '0')
+  if (!Number.isSafeInteger(whole * 100)) return null
+  return `${amount(whole * 100)}${localDigits(`.${match[2] ?? ''}`, lang)}`
+}
+
 /** Shows what has been typed and, while a sum is in progress, what it comes to. */
 export function AmountDisplay({ expression, tone, label }: AmountDisplayProps) {
   const { lang, amount } = useI18n()
@@ -157,19 +171,31 @@ export function AmountDisplay({ expression, tone, label }: AmountDisplayProps) {
   const poisha = result === null ? null : takaToPoisha(result)
   const working = hasOperation(expression)
   const toneClass = tone === 'due' ? 'text-due' : tone === 'paid' ? 'text-paid' : 'text-ink'
+  const typed = working ? null : typedNumber(expression, lang, amount)
+  const figure =
+    typed ?? (poisha !== null ? amount(poisha) : localDigits(expression === '' || expression === '-' ? '0' : prettyExpression(expression), lang))
 
   return (
     <div className="ledger-page px-4 pt-3 pb-4 text-right" aria-live="polite">
       <p className="text-left font-display text-[0.85rem] font-semibold text-ink-mute">{label}</p>
-      <p className="figure h-6 truncate text-base font-medium text-ink-mute" dir="ltr">
-        {working ? localDigits(prettyExpression(expression), lang) : ' '}
+      {/* Both lines keep their end in view: what was typed last is what the person is looking for. */}
+      <p className="figure flex h-6 justify-end overflow-hidden text-base font-medium text-ink-mute" dir="ltr">
+        <span className="whitespace-nowrap">{working ? localDigits(prettyExpression(expression), lang) : ' '}</span>
       </p>
-      <p className={cx('figure truncate text-[2.6rem] leading-none', toneClass)} dir="ltr">
-        <span className="mr-1 text-[1.6rem] opacity-70">৳</span>
-        {poisha !== null ? amount(poisha) : localDigits(expression === '' || expression === '-' ? '0' : prettyExpression(expression), lang)}
+      <p className={cx('figure flex justify-end overflow-hidden leading-none', figure.length > 11 ? 'text-[1.9rem]' : 'text-[2.6rem]', toneClass)} dir="ltr">
+        <span className="whitespace-nowrap">
+          <span className="mr-1 text-[0.62em] opacity-70">৳</span>
+          {figure}
+        </span>
       </p>
     </div>
   )
+}
+
+/** Which message fits an expression that is not a usable amount: nothing typed, or more than the app can hold. */
+export function amountProblem(expression: string): 'errAmount' | 'errAmountTooLarge' {
+  const result = evaluate(expression)
+  return result !== null && result * 100 > MAX_POISHA ? 'errAmountTooLarge' : 'errAmount'
 }
 
 /** The amount an expression stands for, in poisha, or null if it is not a usable amount. */

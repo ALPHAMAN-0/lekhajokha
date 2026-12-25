@@ -43,8 +43,18 @@ function newId(): string {
   return crypto.randomUUID()
 }
 
-function clean(text: string, max: number): string {
-  return storable(text).trim().replace(/\s+/g, ' ').slice(0, max)
+/** Text as it is stored: nothing the cloud cannot keep, single spaces, and cut by whole characters. */
+export function clean(text: string, max: number): string {
+  const tidy = storable(text).trim().replace(/\s+/g, ' ')
+  // Array.from splits by character, not by half of one: an emoji at the limit is kept whole or dropped.
+  return Array.from(tidy).slice(0, max).join('').trim()
+}
+
+/** A person or a shop needs a name that is still there after cleaning. */
+function requiredName(text: string): string {
+  const name = clean(text, 80)
+  if (name === '') throw new Error('A name is required')
+  return name
 }
 
 function fresh(shopId: string): Pick<Party, 'shop_id' | 'id' | 'created_at' | 'edited_ms' | 'deleted_at' | '_dirty'> {
@@ -74,7 +84,7 @@ export async function saveShopLocal(db: KhataDB, shop: Shop): Promise<void> {
 export async function updateShop(db: KhataDB, shop: Shop, patch: { name: string; phone: string }): Promise<Shop> {
   const next: Shop = {
     ...shop,
-    name: clean(patch.name, 80),
+    name: requiredName(patch.name),
     phone: clean(patch.phone, 20),
     edited_ms: nextEditTime(shop.edited_ms),
     _dirty: 1,
@@ -88,7 +98,7 @@ export async function updateShop(db: KhataDB, shop: Shop, patch: { name: string;
 export async function createLocalShop(db: KhataDB, name: string): Promise<Shop> {
   const shop: Shop = {
     id: newId(),
-    name: clean(name, 80),
+    name: requiredName(name),
     phone: '',
     created_at: new Date().toISOString(),
     edited_ms: nextEditTime(),
@@ -111,7 +121,7 @@ export async function createParty(db: KhataDB, shopId: string, input: PartyInput
   const party: Party = {
     ...fresh(shopId),
     type: input.type,
-    name: clean(input.name, 80),
+    name: requiredName(input.name),
     phone: clean(input.phone, 20),
     note: clean(input.note, 500),
   }
@@ -122,7 +132,7 @@ export async function createParty(db: KhataDB, shopId: string, input: PartyInput
 
 export async function updateParty(db: KhataDB, party: Party, input: Omit<PartyInput, 'type'>): Promise<void> {
   await db.parties.put(
-    touched(party, { name: clean(input.name, 80), phone: clean(input.phone, 20), note: clean(input.note, 500) }),
+    touched(party, { name: requiredName(input.name), phone: clean(input.phone, 20), note: clean(input.note, 500) }),
   )
   announceWrite()
 }
@@ -141,6 +151,36 @@ export async function deleteParty(db: KhataDB, party: Party): Promise<void> {
     await db.parties.put(touched(party, { deleted_at: deletedAt }))
   })
   announceWrite()
+}
+
+/**
+ * A live entry whose person is deleted is counted on no screen. It happens when
+ * one device writes an entry while another deletes the person. Money must never
+ * vanish like that, so the person comes back, together with the entries that
+ * were deleted in the same step as them. The owner can delete the person again,
+ * this time knowing about the entry. Returns how many people came back.
+ */
+export async function restoreHiddenEntries(db: KhataDB, shopId: string): Promise<number> {
+  let restored = 0
+  await db.transaction('rw', db.parties, db.ledger_entries, async () => {
+    const [low, high] = shopRange(shopId)
+    const deleted = (await db.parties.where('[shop_id+id]').between(low, high).toArray()).filter((party) => party.deleted_at)
+    for (const party of deleted) {
+      const entries = await db.ledger_entries
+        .where('[shop_id+party_id+entry_date]')
+        .between([shopId, party.id, Dexie.minKey], [shopId, party.id, Dexie.maxKey])
+        .toArray()
+      if (!entries.some((entry) => !entry.deleted_at)) continue
+      // The same moment, whether it was written by this device or came back from the server in another spelling.
+      const when = Date.parse(party.deleted_at ?? '')
+      const together = entries.filter((entry) => entry.deleted_at && Date.parse(entry.deleted_at) === when)
+      await db.ledger_entries.bulkPut(together.map((entry) => touched(entry, { deleted_at: null })))
+      await db.parties.put(touched(party, { deleted_at: null }))
+      restored += 1
+    }
+  })
+  if (restored > 0) announceWrite()
+  return restored
 }
 
 // ---------- Ledger entries ----------
@@ -234,6 +274,26 @@ export async function listCashEntries(db: KhataDB, shopId: string): Promise<Cash
   const [low, high] = shopRange(shopId)
   const rows = await db.cash_entries.where('[shop_id+entry_date]').between(low, high).toArray()
   return rows.filter((row) => !row.deleted_at)
+}
+
+export interface RefusedRows {
+  parties: Party[]
+  ledger: (LedgerEntry & { partyName: string })[]
+  cash: CashEntry[]
+}
+
+/** The rows the server refused and that can still be opened, so the owner can find each one and save it again. */
+export async function listRefused(db: KhataDB): Promise<RefusedRows> {
+  const refused = <T extends { _err?: string; deleted_at: string | null }>(rows: T[]) => rows.filter((row) => row._err && !row.deleted_at)
+  const [parties, ledger, cash] = await Promise.all([
+    db.parties.where('_dirty').equals(1).toArray(),
+    db.ledger_entries.where('_dirty').equals(1).toArray(),
+    db.cash_entries.where('_dirty').equals(1).toArray(),
+  ])
+  const named = await Promise.all(
+    refused(ledger).map(async (entry) => ({ ...entry, partyName: (await db.parties.get([entry.shop_id, entry.party_id]))?.name ?? '' })),
+  )
+  return { parties: refused(parties), ledger: named, cash: refused(cash) }
 }
 
 /** How many rows are still waiting for the cloud, and how many the server refused. */

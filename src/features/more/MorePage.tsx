@@ -2,14 +2,15 @@ import { Calculator, ChevronRight, Download, LogOut, Pencil, RefreshCw, Store, T
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useKhata, useSession } from '../../app/session'
-import { buildBackup, parseBackup, restoreBackup, type Backup } from '../../db/backup'
-import { usePending } from '../../db/hooks'
-import { notifyLocalWrite } from '../../db/repo'
+import { backupProblem, buildBackup, parseBackup, previewRestore, restoreBackup, type Backup, type RestoreCount } from '../../db/backup'
+import { usePending, useRefused } from '../../db/hooks'
+import { clean, notifyLocalWrite } from '../../db/repo'
 import { todayDhaka } from '../../domain/dates'
 import type { Lang } from '../../domain/types'
 import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
 import { pickTextFile, safeFileName, saveFile } from '../../platform/files'
+import { isNative } from '../../platform/native'
 import { isPlausiblePhone } from '../../platform/share'
 import { requestSync, useSyncState } from '../../sync/scheduler'
 import { Button, Confirm, cx, errorProps, Field, Segmented, Sheet, usePageTitle } from '../../ui/kit'
@@ -35,17 +36,18 @@ function Card({ title, children, className }: { title: string; children: ReactNo
 }
 
 export function MorePage() {
-  const { t, lang, setLang, num, day } = useI18n()
+  const { t, lang, setLang, num, day, money } = useI18n()
   usePageTitle(t('more'))
   const { cloud, user, needsLogin, saveShop, signOut, signIn } = useSession()
   const { db, shop } = useKhata()
   const toast = useToast()
   const sync = useSyncState()
   const { pending, rejected, known } = usePending()
+  const refused = useRefused()
   const now = useNow(30_000)
 
   const [editingShop, setEditingShop] = useState(false)
-  const [restoring, setRestoring] = useState<Backup | null>(null)
+  const [restoring, setRestoring] = useState<{ backup: Backup; count: RestoreCount } | null>(null)
   const [busy, setBusy] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const [unsynced, setUnsynced] = useState(0)
@@ -60,42 +62,57 @@ export function MorePage() {
     return t('syncedAt', { time: day(todayDhaka(sync.lastSyncAt), 'short') })
   })()
 
+  // The server turning the login down is the same to the owner as an expired login: log in again.
+  const mustLogin = needsLogin || sync.outcome === 'auth'
   let statusKey: DictKey | null = null
   if (!cloud) statusKey = 'syncOff'
-  else if (needsLogin) statusKey = 'syncNeedsLogin'
+  else if (mustLogin) statusKey = 'syncNeedsLogin'
   else if (sync.outcome === 'update') statusKey = 'syncUpdateApp'
   else if (sync.outcome === 'offline') statusKey = 'syncOffline'
-  else if (sync.outcome === 'error' || sync.outcome === 'auth') statusKey = 'syncFailed'
+  else if (sync.outcome === 'error') statusKey = 'syncFailed'
 
   const downloadBackup = async () => {
     setBusy(true)
     try {
       const backup = await buildBackup(db, shop)
       const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' })
-      await saveFile(`lekhajokha-backup-${safeFileName(shop.name)}-${todayDhaka()}.json`, blob, t('backup'))
-      toast(t('backupSaved'))
-    } catch {
+      const result = await saveFile(`lekhajokha-backup-${safeFileName(shop.name)}-${todayDhaka()}.json`, blob, t('backup'))
+      // On a phone the file is only somewhere safe once it was sent on from the share sheet.
+      if (result === 'cancelled') toast(t('backupCancelled'), 'error')
+      else toast(t(isNative ? 'backupShared' : 'backupSaved'))
+    } catch (error) {
+      console.error('The backup file could not be made', error)
       toast(t('errGeneric'), 'error')
     }
     setBusy(false)
   }
 
   const chooseBackup = async () => {
-    const text = await pickTextFile('application/json,.json')
-    if (text === null) return
-    const backup = parseBackup(text)
-    if (!backup) toast(t('restoreBad'), 'error')
-    else setRestoring(backup)
+    const picked = await pickTextFile('application/json,.json')
+    if (picked.status !== 'ok') {
+      if (picked.status !== 'cancelled') toast(t(picked.status === 'tooLarge' ? 'restoreTooLarge' : 'restoreBad'), 'error')
+      return
+    }
+    const backup = parseBackup(picked.text)
+    if (!backup) return toast(t(backupProblem(picked.text) === 'newer' ? 'restoreNewer' : 'restoreBad'), 'error')
+    try {
+      // Counted before anything is changed, so the dialog can say what the restore will do.
+      setRestoring({ backup, count: await previewRestore(db, shop.id, backup) })
+    } catch (error) {
+      console.error('The backup file could not be compared with the khata', error)
+      toast(t('errGeneric'), 'error')
+    }
   }
 
   const confirmRestore = async () => {
     if (!restoring) return
     setBusy(true)
     try {
-      const count = await restoreBackup(db, shop.id, restoring)
+      const count = await restoreBackup(db, shop.id, restoring.backup)
       notifyLocalWrite()
       toast(count > 0 ? t('restoreDone', { count: num(count) }) : t('restoreNothing'))
-    } catch {
+    } catch (error) {
+      console.error('The backup could not be restored', error)
       toast(t('errGeneric'), 'error')
     }
     setBusy(false)
@@ -104,11 +121,26 @@ export function MorePage() {
 
   const startLogout = async () => {
     setBusy(true)
-    const left = await signOut(false)
+    try {
+      const left = await signOut(false)
+      if (left > 0) setUnsynced(left)
+      else setLoggingOut(false)
+    } catch (error) {
+      console.error('Log out did not finish', error)
+      toast(t('errGeneric'), 'error')
+    }
     setBusy(false)
-    if (left > 0) setUnsynced(left)
-    else setLoggingOut(false)
   }
+
+  const refusedLinks = [
+    ...refused.parties.map((party) => ({ key: party.id, to: `/party/${party.id}/edit`, label: party.name })),
+    ...refused.ledger.map((entry) => ({
+      key: entry.id,
+      to: `/party/${entry.party_id}/entry/${entry.id}`,
+      label: `${entry.partyName} · ${money(entry.amount_poisha)}`,
+    })),
+    ...refused.cash.map((entry) => ({ key: entry.id, to: `/cash/${entry.id}`, label: `${t('cashBook')} · ${money(entry.amount_poisha)}` })),
+  ]
 
   return (
     <>
@@ -173,7 +205,7 @@ export function MorePage() {
                   busy={sync.running}
                   icon={<RefreshCw className="size-4" aria-hidden />}
                   onClick={() => void requestSync({ retryRejected: true })}
-                  disabled={needsLogin}
+                  disabled={mustLogin}
                 >
                   {t('syncNow')}
                 </Button>
@@ -185,8 +217,25 @@ export function MorePage() {
                 {t(statusKey)}
               </p>
             )}
-            {rejected > 0 && <p className="mt-3 rounded-xl bg-due-wash px-3 py-2.5 text-[0.92rem] font-medium text-due">{t('syncRejected', { count: num(rejected) })}</p>}
-            {cloud && needsLogin && (
+            {rejected > 0 && (
+              <div className="mt-3 rounded-xl bg-due-wash px-3 py-2.5 text-[0.92rem] text-due">
+                <p className="font-medium">{t('syncRejected', { count: num(rejected) })}</p>
+                {/* Each one is a link: without it there is no way to find a refused cash entry or person. */}
+                {refusedLinks.length > 0 && (
+                  <ul className="mt-1.5 space-y-0.5">
+                    {refusedLinks.slice(0, 20).map((item) => (
+                      <li key={item.key}>
+                        <Link to={item.to} className="flex min-h-11 items-center justify-between gap-2 font-semibold underline underline-offset-2">
+                          <span className="min-w-0 truncate">{item.label}</span>
+                          <ChevronRight className="size-4 shrink-0" aria-hidden />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {cloud && mustLogin && (
               <Button block className="mt-3" onClick={() => setRelogin(true)}>
                 {t('logIn')}
               </Button>
@@ -234,12 +283,20 @@ export function MorePage() {
         busy={busy}
         title={t('restoreTitle')}
         body={
-          restoring &&
-          t('restoreBody', {
-            shop: restoring.shop.name,
-            parties: num(restoring.parties.length),
-            entries: num(restoring.ledger_entries.length + restoring.cash_entries.length),
-          })
+          restoring && (
+            <>
+              <p>
+                {t('restoreBody', {
+                  shop: restoring.backup.shop.name,
+                  parties: num(restoring.backup.parties.length),
+                  entries: num(restoring.backup.ledger_entries.length + restoring.backup.cash_entries.length),
+                })}
+              </p>
+              {restoring.count.replaced > 0 && (
+                <p className="mt-3 rounded-xl bg-due-wash px-3 py-2.5 font-medium text-due">{t('restoreReplaces', { count: num(restoring.count.replaced) })}</p>
+              )}
+            </>
+          )
         }
         confirmLabel={t('restoreBackup')}
         onConfirm={confirmRestore}
@@ -267,7 +324,13 @@ export function MorePage() {
         cancelLabel={t('stay')}
         onConfirm={async () => {
           setBusy(true)
-          await signOut(true)
+          try {
+            await signOut(true)
+          } catch (error) {
+            console.error('Log out did not finish', error)
+            toast(t('errGeneric'), 'error')
+            setBusy(false)
+          }
         }}
         onClose={() => {
           setUnsynced(0)
@@ -304,20 +367,29 @@ function ShopForm({ name, phone, onSave, onClose }: Omit<ShopSheetProps, 'open'>
   const [nextPhone, setNextPhone] = useState(phone)
   const [nameError, setNameError] = useState<DictKey | null>(null)
   const [phoneError, setPhoneError] = useState<DictKey | null>(null)
+  const [busy, setBusy] = useState(false)
   const nameId = useId()
   const phoneId = useId()
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     // Each message sits under the field it is about.
-    const badName = nextName.trim() === ''
+    const badName = clean(nextName, 80) === ''
     const badPhone = !isPlausiblePhone(nextPhone)
     setNameError(badName ? 'errShopName' : null)
     setPhoneError(badPhone ? 'errPhone' : null)
     if (badName || badPhone) return
-    await onSave({ name: nextName, phone: nextPhone })
-    toast(t('saved'))
-    onClose()
+    setBusy(true)
+    try {
+      await onSave({ name: nextName, phone: nextPhone })
+      toast(t('saved'))
+      onClose()
+    } catch (error) {
+      // "Saved" must never be shown for a shop name that did not reach the device's storage.
+      console.error('The shop could not be saved', error)
+      toast(t('errGeneric'), 'error')
+      setBusy(false)
+    }
   }
 
   return (
@@ -332,7 +404,9 @@ function ShopForm({ name, phone, onSave, onClose }: Omit<ShopSheetProps, 'open'>
         <Button variant="line" onClick={onClose}>
           {t('cancel')}
         </Button>
-        <Button type="submit">{t('save')}</Button>
+        <Button type="submit" busy={busy}>
+          {t('save')}
+        </Button>
       </div>
     </form>
   )

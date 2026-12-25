@@ -10,7 +10,7 @@ import { poishaToInput } from '../../domain/money'
 import type { LedgerDirection, LedgerEntry, Party } from '../../domain/types'
 import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
-import { AmountDisplay, AmountPad, expressionToPoisha } from '../../ui/AmountPad'
+import { amountProblem, AmountDisplay, AmountPad, expressionToPoisha } from '../../ui/AmountPad'
 import { ActionBar, Button, Confirm, errorProps, Field, IconButton, Page, Segmented, TopBar, useGoBack } from '../../ui/kit'
 import { useToast } from '../../ui/toast'
 
@@ -66,7 +66,7 @@ function EntryFormInner({ party, entry, initialDirection }: InnerProps) {
 
   const save = async () => {
     const poisha = expressionToPoisha(expression)
-    if (poisha === null) return setError('errAmount')
+    if (poisha === null) return setError(amountProblem(expression))
     if (!isValidDay(date) || date > today) return setError('errDate')
     setError(null)
     setBusy(true)
@@ -125,7 +125,8 @@ function EntryFormInner({ party, entry, initialDirection }: InnerProps) {
             {t(error)}
           </p>
         )}
-        <div className="grid grid-cols-[9.5rem_1fr] gap-3">
+        {/* Side by side when there is room; with large text or a narrow screen the note drops below the date. */}
+        <div className="flex flex-wrap gap-3 [&>*:first-child]:w-[9.5rem] [&>*:first-child]:max-w-full [&>*:first-child]:shrink-0 [&>*:last-child]:min-w-[10rem] [&>*:last-child]:flex-1">
           <Field label={t('date')} htmlFor={dateId}>
             <input id={dateId} className="field px-2.5" type="date" min={FIRST_DAY} max={today} value={date} onChange={(event) => setDate(event.target.value)} {...errorProps(dateId, error === 'errDate')} />
           </Field>
