@@ -62,6 +62,8 @@ To turn it on for your own copy:
 3. In **Authentication**, set **Site URL** to the address of your website. Then either turn **Confirm email** off or connect your own email service: Supabase's built-in sender only delivers to the addresses of your own team.
 4. Copy `.env.example` to `.env.local` and fill in the project URL and the publishable key. For the APK built by GitHub Actions, set the same two values as the repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
 
+On Supabase's free plan a project is paused after a week with little activity. While it is paused the app keeps working on each device, but nobody can log in and nothing syncs. Open the Supabase dashboard and resume the project; the entries that were waiting are sent the next time each device is online.
+
 ## Run it yourself
 
 You need Node.js 22 or newer.
