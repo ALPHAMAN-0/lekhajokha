@@ -113,6 +113,26 @@ function tap(xml, what, test) {
   adb('shell', 'input', 'tap', String(point[0]), String(point[1]))
 }
 
+/**
+ * Taps a control and waits for one of the texts to appear. A slow emulator drops a
+ * tap that arrives before the screen has been drawn (one frame took 8 seconds on
+ * the Android 14 runner), so the tap is repeated from a fresh reading of the screen.
+ */
+async function tapUntil(what, test, texts, tries = 3) {
+  for (let attempt = 1; ; attempt += 1) {
+    const xml = readScreen()
+    const there = texts.find((text) => xml.includes(text))
+    if (there) return { found: there, xml }
+    tap(xml, what, test)
+    try {
+      return await waitForAny(texts, 30)
+    } catch (error) {
+      if (attempt === tries) throw error
+      console.log(`tap try ${attempt}: ${what} did not open the next screen; tapping again`)
+    }
+  }
+}
+
 /** The text now in the first input on the screen, or null when no input is there. */
 function inputText(xml) {
   const node = (xml.match(/<node [^>]*>/g) ?? []).find((item) => item.includes('class="android.widget.EditText"'))
@@ -227,6 +247,7 @@ try {
   step('First screen')
   console.log(`saw: ${first.found}`)
   assertRunning()
+  await sleep(3000) // the screen slides in, and a slow emulator needs a moment to draw it
   screenshot('1-first-screen.png')
 
   if (first.found === SETUP_TITLE) {
@@ -234,12 +255,11 @@ try {
     tap(first.xml, 'the shop name field', (node) => node.includes('class="android.widget.EditText"'))
     await sleep(3000) // the keyboard slides in
     // The keyboard may have moved things, so the screen read after typing is the one used for the button.
-    const filled = await typeText('SmokeTestShop')
+    await typeText('SmokeTestShop')
     screenshot('2-typing.png')
-    tap(filled, 'the open-khata button', (node) => node.includes(SETUP_BUTTON))
 
     step('Home screen')
-    await waitForAny([HOME_EMPTY], 60)
+    await tapUntil('the open-khata button', (node) => node.includes(SETUP_BUTTON), [HOME_EMPTY])
     assertRunning()
     await sleep(1500) // the keyboard slides away by itself when the form closes
     screenshot('3-home.png')
@@ -255,8 +275,7 @@ try {
     // live server at every release, so the test only checks that the sign-up form
     // opens and that the app comes back after a restart.
     step('Open the sign-up form')
-    tap(first.xml, 'the open-account button', (node) => node.includes(SIGNUP_BUTTON))
-    await waitForAny([EMAIL_LABEL], 60)
+    await tapUntil('the open-account button', (node) => node.includes(SIGNUP_BUTTON), [EMAIL_LABEL])
     assertRunning()
     await sleep(1500)
     screenshot('2-sign-up.png')
