@@ -72,7 +72,7 @@ export function MorePage() {
     try {
       const backup = await buildBackup(db, shop)
       const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' })
-      await saveFile(`lekhajokha-${safeFileName(shop.name)}-${todayDhaka()}.json`, blob, t('backup'))
+      await saveFile(`lekhajokha-backup-${safeFileName(shop.name)}-${todayDhaka()}.json`, blob, t('backup'))
       toast(t('backupSaved'))
     } catch {
       toast(t('errGeneric'), 'error')

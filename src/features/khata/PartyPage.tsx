@@ -10,7 +10,7 @@ import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
 import { safeFileName } from '../../platform/files'
 import { callPhone, canShare, copyText, internationalPhone, openSms, openWhatsApp, shareText } from '../../platform/share'
-import { ActionBar, AmountCell, Avatar, Button, cx, Empty, IconButton, Page, Sheet, stagger, TopBar } from '../../ui/kit'
+import { ActionBar, AmountCell, Avatar, balanceTone, Button, cx, Empty, IconButton, Page, Sheet, stagger, TopBar } from '../../ui/kit'
 import { useToast } from '../../ui/toast'
 import { SheetFooter, SheetHeader, usePdfExport } from '../reports/pdf'
 
@@ -21,8 +21,8 @@ function balanceCaption(party: Party, balance: number): DictKey {
 }
 
 /** One word for which way a balance points, so the meaning does not rest on colour alone. */
-function balanceWord(party: Party, balance: number): DictKey | null {
-  if (balance === 0) return null
+function balanceWord(party: Party, balance: number): DictKey {
+  if (balance === 0) return 'settled'
   if (party.type === 'customer') return balance > 0 ? 'due' : 'advance'
   return balance < 0 ? 'youOwe' : 'advance'
 }
@@ -61,7 +61,7 @@ export function PartyPage() {
   if (party === null) return <Navigate to="/" replace />
 
   const today = todayDhaka()
-  const tone = balance > 0 ? 'text-due' : balance < 0 ? 'text-paid' : 'text-ink-mute'
+  const tone = balanceTone(balance, rows.length > 0)
   const isCustomer = party.type === 'customer'
   const message = t('reminderMessage', { name: party.name, shop: shop.name, amount: amount(balance) })
 
@@ -144,7 +144,8 @@ export function PartyPage() {
                           </span>
                           <span className="block text-[0.78rem] text-ink-mute">
                             {t('balance')} {money(after)}
-                            {balanceWord(party, after) && ` · ${t(balanceWord(party, after) as DictKey)}`}
+                            {' · '}
+                            <span className={cx('font-semibold', balanceTone(after, true))}>{t(balanceWord(party, after))}</span>
                             {entry._err && <span className="ml-2 font-semibold text-due">!</span>}
                           </span>
                         </span>
@@ -280,7 +281,7 @@ function StatementSheet({ party, shop, rows, balance }: StatementSheetProps) {
             <th colSpan={2}>{t(balanceCaption(party, balance))}</th>
             <th className="num">{amount(gave)}</th>
             <th className="num">{amount(got)}</th>
-            <th className="num">{money(balance)}</th>
+            <th className="num" style={{ color: balance > 0 ? '#b4281e' : '#17694a' }}>{money(balance)}</th>
           </tr>
         </tfoot>
       </table>

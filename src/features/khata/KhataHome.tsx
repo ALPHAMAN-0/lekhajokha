@@ -9,7 +9,7 @@ import { toLatinDigits } from '../../domain/money'
 import type { Party, PartyType } from '../../domain/types'
 import { useI18n } from '../../i18n'
 import type { DictKey } from '../../i18n/en'
-import { Avatar, cx, Empty, Segmented, stagger, usePageTitle } from '../../ui/kit'
+import { Avatar, balanceTone, cx, Empty, Segmented, stagger, usePageTitle } from '../../ui/kit'
 
 /** The word under a balance: due, advance, you owe or settled. */
 function balanceLabel(type: PartyType, balance: number): DictKey {
@@ -202,10 +202,10 @@ function PartyRow({ party, balance, last, index, label, moneyText, dayText }: Pa
           <span className="block truncate text-[0.85rem] text-ink-mute">{last ? dayText(last) : party.phone || ' '}</span>
         </span>
         <span className="shrink-0 text-right">
-          <span className={cx('figure block text-[1.25rem] leading-tight', balance > 0 ? 'text-due' : balance < 0 ? 'text-paid' : 'text-ink-mute')}>
+          <span className={cx('figure block text-[1.25rem] leading-tight', balanceTone(balance, Boolean(last)))}>
             {moneyText(balance)}
           </span>
-          <span className="block text-[0.78rem] font-medium text-ink-mute">{label}</span>
+          <span className={cx('block text-[0.78rem] font-semibold', balanceTone(balance, Boolean(last)))}>{label}</span>
         </span>
         <ChevronRight className="size-5 shrink-0 text-rule" aria-hidden />
       </Link>

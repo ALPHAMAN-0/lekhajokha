@@ -251,6 +251,15 @@ export function Segmented<T extends string>({ label, value, options, onChange, c
   )
 }
 
+/**
+ * The colour of a balance: red while money is due, green once it is paid in full
+ * (or paid ahead), and grey when nothing has been written for the person yet.
+ */
+export function balanceTone(balance: number, hasEntries: boolean): string {
+  if (balance > 0) return 'text-due'
+  return balance < 0 || hasEntries ? 'text-paid' : 'text-ink-mute'
+}
+
 const AVATAR_TONES = ['bg-[#dfe3f7] text-cover', 'bg-due-wash text-due', 'bg-paid-wash text-paid', 'bg-gold-soft text-gold-deep', 'bg-[#e9def0] text-[#5b2a7a]']
 
 export function Avatar({ name, className }: { name: string; className?: string }) {
