@@ -43,6 +43,8 @@ export interface Party extends SyncFields {
   name: string
   phone: string
   note: string
+  /** Marked by the owner, to be found quickly. A row written before the mark existed has none: that means no. */
+  favorite?: boolean
 }
 
 export interface LedgerEntry extends SyncFields {

@@ -37,6 +37,8 @@ const partySchema = z.object({
   name: personName,
   phone: text(20),
   note: text(500),
+  // Files written before favourites existed do not have this.
+  favorite: z.boolean().optional(),
   created_at: timestamp,
   edited_ms: editTime,
 })
@@ -83,7 +85,13 @@ export async function buildBackup(db: KhataDB, shop: Shop): Promise<Backup> {
     format: 1,
     exported_at: new Date().toISOString(),
     shop: { name: shop.name, phone: shop.phone },
-    parties: parties.map(({ id, type, name, phone, note, created_at, edited_ms }) => ({ id, type, name, phone, note, created_at, edited_ms })),
+    parties: parties.map(({ id, type, name, phone, note, favorite, created_at, edited_ms }) => ({
+      id, type, name, phone, note,
+      // Written whenever the owner has chosen, yes or no: a star taken away must travel too.
+      // A person never marked has nothing here, like a file from before favourites existed.
+      ...(favorite !== undefined ? { favorite } : {}),
+      created_at, edited_ms,
+    })),
     ledger_entries: ledger
       .filter((entry) => liveParties.has(entry.party_id))
       .map(({ id, party_id, direction, amount_poisha, entry_date, note, created_at, edited_ms }) => ({
@@ -148,8 +156,9 @@ async function applyBackup(db: KhataDB, shopId: string, backup: Backup, write: b
     const knownParties = new Set<string>()
 
     for (const row of backup.parties) {
-      const incoming: Party = { ...row, shop_id: shopId, deleted_at: null }
       const local = await db.parties.get([shopId, row.id])
+      // A file from an older app does not say who is a favourite. That is no reason to take a star away.
+      const incoming: Party = { ...row, favorite: row.favorite ?? local?.favorite ?? false, shop_id: shopId, deleted_at: null }
       const next = merge(local, incoming)
       if (next) {
         if (write) await db.parties.put(next)

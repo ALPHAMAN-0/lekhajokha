@@ -19,6 +19,7 @@
 
 - **Customer and supplier khata.** One page per person, with every sale on credit and every payment, and a running balance after each line.
 - **Dues at a glance.** The home screen shows the total you will get and the total you will give.
+- **Favourites and filters.** Mark a customer or supplier with a star. Narrow either list to favourites, to people with money still open, or to people who are settled.
 - **Cash book.** Cash in, cash out and cash in hand, day by day.
 - **Reports.** Today, 7 days, this month, last month or any dates you pick. Save a report or a person's statement as a PDF.
 - **Reminders.** Send a polite due reminder by WhatsApp, SMS or any app on the phone. The message is yours to edit before it goes.
@@ -61,7 +62,7 @@ The APK on the releases page and the website use accounts. You sign up with an e
 To turn it on for your own copy:
 
 1. Create a Supabase project.
-2. Run the files in [`supabase/migrations`](supabase/migrations) in the project's SQL editor, in the order of their numbers: `0001_init.sql`, then `0002_limits.sql`. When a later version of the app adds a file, run the new one.
+2. Run the files in [`supabase/migrations`](supabase/migrations) in the project's SQL editor, in the order of their numbers: `0001_init.sql`, `0002_limits.sql`, then `0003_favorite.sql`. Run each file once. When a later version of the app adds a file, run the new one before you update the app.
 3. In **Authentication**, set **Site URL** to the address of your website. Then either turn **Confirm email** off or connect your own email service: Supabase's built-in sender only delivers to the addresses of your own team.
 4. Copy `.env.example` to `.env.local` and fill in the project URL and the publishable key. For the APK built by GitHub Actions, set the same two values as the repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
 

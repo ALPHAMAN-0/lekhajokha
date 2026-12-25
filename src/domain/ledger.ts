@@ -27,6 +27,26 @@ export interface DueTotals {
   payable: number
 }
 
+/** What the list of customers or suppliers is narrowed to. */
+export const PARTY_FILTERS = ['all', 'favorite', 'open', 'settled'] as const
+export type PartyFilter = (typeof PARTY_FILTERS)[number]
+
+/** Reads a filter from an address or a saved setting. Anything unknown means "all". */
+export function toPartyFilter(value: string | null | undefined): PartyFilter {
+  return (PARTY_FILTERS as readonly string[]).includes(value ?? '') ? (value as PartyFilter) : 'all'
+}
+
+/**
+ * Does this person belong in the list under the chosen filter?
+ * "open" is anyone whose balance is not zero, whichever way the money goes.
+ */
+export function matchesPartyFilter(party: Pick<Party, 'favorite'>, balance: number, filter: PartyFilter): boolean {
+  if (filter === 'favorite') return party.favorite === true
+  if (filter === 'open') return balance !== 0
+  if (filter === 'settled') return balance === 0
+  return true
+}
+
 export function dueTotals(parties: readonly Party[], balances: ReadonlyMap<string, number>): DueTotals {
   let receivable = 0
   let payable = 0

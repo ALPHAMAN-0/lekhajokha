@@ -20,6 +20,7 @@ import {
   listRefused,
   nextEditTime,
   restoreHiddenEntries,
+  setFavorite,
   setClockOffset,
   updateLedgerEntry,
   updateParty,
@@ -415,5 +416,68 @@ describe('a move that fails', () => {
     await expect(adoptDeviceKhata(account, shop.id)).rejects.toThrow()
     expect(await Dexie.exists(dbName(LOCAL_USER_ID))).toBe(true)
     await account.open()
+  })
+})
+
+describe('favourites', () => {
+  it('marks a person, and the mark waits to be sent like any other edit', async () => {
+    const db = open('u1')
+    const { shop, karim } = await seed(db)
+    await db.parties.put({ ...karim, _dirty: undefined, server_seq: 7 })
+    const before = (await db.parties.get([shop.id, karim.id]))!
+
+    await setFavorite(db, before, true)
+    const marked = (await db.parties.get([shop.id, karim.id]))!
+    expect(marked).toMatchObject({ favorite: true, _dirty: 1, name: 'Karim' })
+    expect(marked.edited_ms).toBeGreaterThan(before.edited_ms)
+
+    await setFavorite(db, marked, false)
+    expect((await db.parties.get([shop.id, karim.id]))!.favorite).toBe(false)
+  })
+
+  it('goes into a backup file and comes back out on another device', async () => {
+    const source = open('u1')
+    const { shop, karim } = await seed(source)
+    await setFavorite(source, karim, true)
+    const file = JSON.stringify(await buildBackup(source, shop))
+    expect(parseBackup(file)!.parties[0].favorite).toBe(true)
+
+    const target = open('u2')
+    const other = await createLocalShop(target, 'Other')
+    await restoreBackup(target, other.id, parseBackup(file)!)
+    expect((await listParties(target, other.id))[0].favorite).toBe(true)
+  })
+
+  it('takes a star away when a newer copy in the file says the owner removed it', async () => {
+    const db = open('u1')
+    const { shop, karim } = await seed(db)
+    await setFavorite(db, karim, true)
+    const starred = (await db.parties.get([shop.id, karim.id]))!
+    // The same khata on another device, where the star was taken away later.
+    const file = parseBackup(JSON.stringify(await buildBackup(db, shop)))!
+    file.parties[0] = { ...file.parties[0], favorite: false, edited_ms: starred.edited_ms + 1 }
+    await restoreBackup(db, shop.id, file)
+    expect((await db.parties.get([shop.id, karim.id]))!.favorite).toBe(false)
+
+    // And the app itself writes that "no" into its files.
+    await setFavorite(db, (await db.parties.get([shop.id, karim.id]))!, false)
+    expect(parseBackup(JSON.stringify(await buildBackup(db, shop)))!.parties[0].favorite).toBe(false)
+  })
+
+  it('writes nothing about favourites into a file when there are none, so old files and new read alike', async () => {
+    const db = open('u1')
+    const { shop } = await seed(db)
+    expect(JSON.stringify(await buildBackup(db, shop))).not.toContain('favorite')
+  })
+
+  it('keeps a star when a file from an older app, which does not know favourites, is restored over it', async () => {
+    const db = open('u1')
+    const { shop, karim } = await seed(db)
+    const old = parseBackup(JSON.stringify(await buildBackup(db, shop)))!
+    await setFavorite(db, karim, true)
+    // The file's copy of Karim is made newer than the khata's, so the file wins the row.
+    old.parties[0] = { ...old.parties[0], name: 'Karim Mia', edited_ms: (await db.parties.get([shop.id, karim.id]))!.edited_ms + 1 }
+    await restoreBackup(db, shop.id, old)
+    expect(await db.parties.get([shop.id, karim.id])).toMatchObject({ name: 'Karim Mia', favorite: true })
   })
 })

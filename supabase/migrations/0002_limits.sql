@@ -1,8 +1,21 @@
--- Lekhajokha: second step. Run this after 0001_init.sql. It is safe to run twice.
+-- Lekhajokha: second step. Run this after 0001_init.sql. It is safe to run twice,
+-- until 0003_favorite.sql has been run. After that it refuses to run (see below).
 --
 -- 1. A fault of the server is no longer answered as "this row is refused".
 -- 2. A pushed row has a size limit, and so has a row of the history.
 -- 3. An account can have only one live shop, whichever way the shop is written.
+
+-- 0003_favorite.sql replaces push_changes again. Running this file after it
+-- would quietly put the older function back, and stars set in the app would no
+-- longer be saved. So it stops here instead.
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'parties' and column_name = 'favorite') then
+    raise exception '0003_favorite.sql has already been run: do not run 0002_limits.sql again';
+  end if;
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- 1 and 2: sending changes

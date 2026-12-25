@@ -362,9 +362,24 @@ describe('limits', () => {
     await expect(second).rejects.toThrow(/shops_one_live_per_owner/)
   })
 
-  it('can be run a second time without changing anything', async () => {
-    const sql = readFileSync(new URL('../migrations/0002_limits.sql', import.meta.url), 'utf8')
-    await expect(pg.exec(sql)).resolves.toBeDefined()
+  const step = (name: string) => readFileSync(new URL(`../migrations/${name}`, import.meta.url), 'utf8')
+
+  it('can be run twice in a row on a database that has not had the later steps', async () => {
+    const fresh = new PGlite()
+    await fresh.exec(SUPABASE_STANDINS)
+    await fresh.exec(step('0001_init.sql'))
+    await fresh.exec(step('0002_limits.sql'))
+    await expect(fresh.exec(step('0002_limits.sql'))).resolves.toBeDefined()
+    await fresh.close()
+  }, 60_000)
+
+  it('refuses to run again after the favourites step, instead of quietly undoing it', async () => {
+    await expect(pg.exec(step('0002_limits.sql'))).rejects.toThrow(/do not run 0002_limits\.sql again/)
+    // The newest step can be run again, and stars are still saved afterwards.
+    await expect(pg.exec(step('0003_favorite.sql'))).resolves.toBeDefined()
+    const shop = await ensureShop(ALICE)
+    const { results } = await push(ALICE, shop, [party({ favorite: true })])
+    expect(results[0].row).toMatchObject({ favorite: true })
   })
 })
 
@@ -407,5 +422,49 @@ describe('fetching changes', () => {
     expect(after.rows).toHaveLength(1)
     expect(after.rows[0].row).toMatchObject({ id, name: 'Renamed' })
     expect(after.next).toBeGreaterThan(cursor)
+  })
+})
+
+describe('favourite', () => {
+  it('keeps the mark with the person and gives it to every device', async () => {
+    const shop = await ensureShop(ALICE)
+    const person = party({ favorite: true })
+    const { results } = await push(ALICE, shop, [person])
+    expect(results[0]).toMatchObject({ status: 'applied', row: { favorite: true } })
+    const fetched = (await pull(ALICE, shop)).rows.find((item) => item.row.id === person.row.id)
+    expect(fetched?.row.favorite).toBe(true)
+  })
+
+  it('takes a new person from an app that does not know the mark as not a favourite', async () => {
+    const shop = await ensureShop(ALICE)
+    const { results } = await push(ALICE, shop, [party()])
+    expect(results[0]).toMatchObject({ status: 'applied', row: { favorite: false } })
+  })
+
+  it('leaves the mark alone when an older app, which does not send it, edits the person', async () => {
+    const shop = await ensureShop(ALICE)
+    const person = party({ favorite: true, edited_ms: 1000 })
+    await push(ALICE, shop, [person])
+    const { favorite: _unknownToTheOldApp, ...old } = person.row
+    void _unknownToTheOldApp
+    const { results } = await push(ALICE, shop, [{ table: 'parties', row: { ...old, name: 'Renamed', edited_ms: 2000 } }])
+    expect(results[0].row).toMatchObject({ name: 'Renamed', favorite: true })
+  })
+
+  it('takes the mark away when a newer edit says so, and not when an older one does', async () => {
+    const shop = await ensureShop(ALICE)
+    const person = party({ favorite: true, edited_ms: 5000 })
+    await push(ALICE, shop, [person])
+    const older = await push(ALICE, shop, [{ table: 'parties', row: { ...person.row, favorite: false, edited_ms: 4000 } }])
+    expect(older.results[0]).toMatchObject({ status: 'lost', row: { favorite: true } })
+    const newer = await push(ALICE, shop, [{ table: 'parties', row: { ...person.row, favorite: false, edited_ms: 6000 } }])
+    expect(newer.results[0].row).toMatchObject({ favorite: false })
+  })
+
+  it('refuses a mark that is neither yes nor no, and only that row', async () => {
+    const shop = await ensureShop(ALICE)
+    const { results } = await push(ALICE, shop, [party({ favorite: 'perhaps' }), party({ name: 'Next in the batch' })])
+    expect(results[0].status).toBe('rejected')
+    expect(results[1].status).toBe('applied')
   })
 })

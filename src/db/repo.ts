@@ -137,6 +137,12 @@ export async function updateParty(db: KhataDB, party: Party, input: Omit<PartyIn
   announceWrite()
 }
 
+/** Marks a person as a favourite, or takes the mark away. It syncs like any other edit. */
+export async function setFavorite(db: KhataDB, party: Party, favorite: boolean): Promise<void> {
+  await db.parties.put(touched(party, { favorite }))
+  announceWrite()
+}
+
 /** Deletes the party and every entry written under it. */
 export async function deleteParty(db: KhataDB, party: Party): Promise<void> {
   const deletedAt = new Date().toISOString()

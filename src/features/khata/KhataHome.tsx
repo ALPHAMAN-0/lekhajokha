@@ -1,10 +1,10 @@
-import { ChevronRight, Search, UserPlus, X } from 'lucide-react'
+import { ChevronRight, Search, Star, UserPlus, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Logo, SyncChip } from '../../app/AppShell'
 import { useKhata } from '../../app/session'
 import { useBalances, useKhataFetched, useLedgerEntries, useParties } from '../../db/hooks'
-import { dueTotals } from '../../domain/ledger'
+import { dueTotals, matchesPartyFilter, PARTY_FILTERS, toPartyFilter, type PartyFilter } from '../../domain/ledger'
 import { toLatinDigits } from '../../domain/money'
 import type { Party, PartyType } from '../../domain/types'
 import { useI18n } from '../../i18n'
@@ -19,6 +19,15 @@ function balanceLabel(type: PartyType, balance: number): DictKey {
   return balance < 0 ? 'youOwe' : 'advance'
 }
 
+const FILTER_LABEL: Record<PartyFilter, DictKey> = { all: 'filterAll', favorite: 'filterFavorite', open: 'filterOpen', settled: 'filterSettled' }
+
+/** What an empty list says when a filter, not the khata, is the reason it is empty. */
+const FILTER_EMPTY: Record<Exclude<PartyFilter, 'all'>, { title: DictKey; body: DictKey }> = {
+  favorite: { title: 'noFavorites', body: 'noFavoritesBody' },
+  open: { title: 'noOpen', body: 'noOpenBody' },
+  settled: { title: 'noSettled', body: 'noSettledBody' },
+}
+
 export function KhataHome() {
   const { t, money, num, day } = useI18n()
   const { shop } = useKhata()
@@ -28,6 +37,14 @@ export function KhataHome() {
   const balances = useBalances(entries)
   const [params, setParams] = useSearchParams()
   const type: PartyType = params.get('type') === 'supplier' ? 'supplier' : 'customer'
+  // Kept in the address, like the list itself: coming back from a person's page finds the same view.
+  const show = toPartyFilter(params.get('show'))
+  const view = (nextType: PartyType, nextShow: PartyFilter) => {
+    const next: Record<string, string> = {}
+    if (nextType !== 'customer') next.type = nextType
+    if (nextShow !== 'all') next.show = nextShow
+    setParams(next, { replace: true })
+  }
   const [query, setQuery] = useState('')
   const fetched = useKhataFetched()
   const sync = useSyncState()
@@ -57,15 +74,21 @@ export function KhataHome() {
   const visible = useMemo(() => {
     // Digits are compared in one script, so "রহিম ২" is found whether it is typed with Bangla or English digits.
     const needle = toLatinDigits(query.trim().toLowerCase())
+    // Until the entries are read every balance looks like zero. A filter on balances would sort people wrongly.
+    if (entries === undefined && (show === 'open' || show === 'settled')) return []
     return (parties ?? [])
       .filter((party) => party.type === type)
+      .filter((party) => matchesPartyFilter(party, balances.get(party.id) ?? 0, show))
       .filter((party) => needle === '' || toLatinDigits(party.name.toLowerCase()).includes(needle) || toLatinDigits(party.phone).includes(needle))
       .sort((a, b) => {
         const left = lastDay.get(a.id) ?? `0|${a.created_at}`
         const right = lastDay.get(b.id) ?? `0|${b.created_at}`
         return right.localeCompare(left)
       })
-  }, [parties, type, query, lastDay])
+  }, [parties, entries, type, query, lastDay, balances, show])
+
+  // The filter, not the khata, is why nothing shows: there are people in this list, only none of this kind.
+  const filteredOut = show !== 'all' && counts[type] > 0
 
   const loading = parties === undefined || entries === undefined || fetched === undefined
   // On a device that has not fetched the account's khata yet, an empty list is not "nothing written".
@@ -83,7 +106,7 @@ export function KhataHome() {
             <p className="text-[0.8rem] text-white/70">{t('tagline')}</p>
             <h1 className="foil truncate font-display text-[1.7rem] leading-tight font-bold">{shop.name}</h1>
           </div>
-          <div className="lg:hidden">
+          <div className="min-w-0 lg:hidden">
             <SyncChip />
           </div>
         </div>
@@ -108,13 +131,36 @@ export function KhataHome() {
           onChange={(next) => {
             // The search belongs to the list it was typed over.
             setQuery('')
-            setParams(next === 'customer' ? {} : { type: next }, { replace: true })
+            view(next, show)
           }}
           options={[
             { value: 'customer', label: `${t('customers')} · ${num(counts.customer)}` },
             { value: 'supplier', label: `${t('suppliers')} · ${num(counts.supplier)}` },
           ]}
         />
+
+        {(counts[type] > 0 || show !== 'all') && (
+          <div role="group" aria-label={t('filterList')} className="mt-3 flex flex-wrap gap-2">
+            {PARTY_FILTERS.map((filter) => {
+              const active = filter === show
+              return (
+                <button
+                  key={filter}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => view(type, filter)}
+                  className={cx(
+                    'press inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 font-display text-[0.92rem] font-semibold transition-colors',
+                    active ? 'border-cover bg-cover text-white' : 'border-rule bg-sheet text-ink-soft hover:text-ink',
+                  )}
+                >
+                  {filter === 'favorite' && <Star className={cx('size-4', active ? 'fill-gold text-gold' : 'text-gold-deep')} aria-hidden />}
+                  {t(FILTER_LABEL[filter])}
+                </button>
+              )
+            })}
+          </div>
+        )}
 
         {(counts[type] > 3 || query !== '') && (
           <div className="relative mt-3">
@@ -147,7 +193,25 @@ export function KhataHome() {
           </div>
         )}
 
-        {!loading && visible.length === 0 && query === '' && !arriving && (
+        {!loading && visible.length === 0 && query === '' && !arriving && show !== 'all' && filteredOut && (
+          <div role="status">
+            <Empty
+              title={t(FILTER_EMPTY[show].title)}
+              body={t(FILTER_EMPTY[show].body)}
+              action={
+                <button
+                  type="button"
+                  onClick={() => view(type, 'all')}
+                  className="press inline-flex min-h-12 items-center rounded-xl border border-rule bg-sheet px-5 font-display font-semibold text-ink"
+                >
+                  {t('filterShowAll')}
+                </button>
+              }
+            />
+          </div>
+        )}
+
+        {!loading && visible.length === 0 && query === '' && !arriving && !filteredOut && (
           <Empty
             title={t(type === 'customer' ? 'noCustomers' : 'noSuppliers')}
             body={t(type === 'customer' ? 'noCustomersBody' : 'noSuppliersBody')}
@@ -180,6 +244,7 @@ export function KhataHome() {
                 moneyText={money}
                 dayText={(value) => day(value, 'short')}
                 label={t(balanceLabel(party.type, balances.get(party.id) ?? 0))}
+                starLabel={t('favorite')}
               />
             ))}
           </ul>
@@ -187,7 +252,7 @@ export function KhataHome() {
       </div>
 
       {/* Also while the khata is still on its way: a shop with no internet must still be able to write. */}
-      {(visible.length > 0 || query !== '' || (!loading && arriving)) && (
+      {(visible.length > 0 || query !== '' || filteredOut || (!loading && arriving)) && (
         <Link
           to={addHref}
           className="press fixed right-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 inline-flex min-h-14 items-center gap-2 rounded-full bg-gold px-5 font-display text-[1.05rem] font-semibold text-ink shadow-lift lg:right-10 lg:bottom-10"
@@ -206,17 +271,27 @@ interface PartyRowProps {
   last: string | undefined
   index: number
   label: string
+  /** Read out for a favourite, whose star is only a picture. */
+  starLabel: string
   moneyText: (poisha: number) => string
   dayText: (day: string) => string
 }
 
-function PartyRow({ party, balance, last, index, label, moneyText, dayText }: PartyRowProps) {
+function PartyRow({ party, balance, last, index, label, starLabel, moneyText, dayText }: PartyRowProps) {
   return (
     <li className="animate-rise" style={stagger(index)}>
       <Link to={`/party/${party.id}`} className="flex min-h-[4.5rem] items-center gap-3 px-4 py-3 hover:bg-paper/70 active:bg-paper-deep">
         <Avatar name={party.name} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-display text-[1.08rem] font-semibold">{party.name}</span>
+          <span className="flex items-center gap-1.5">
+            <span className="truncate font-display text-[1.08rem] font-semibold">{party.name}</span>
+            {party.favorite && (
+              <>
+                <Star className="size-4 shrink-0 fill-gold text-gold-deep" aria-hidden />
+                <span className="sr-only">{starLabel}</span>
+              </>
+            )}
+          </span>
           <span className="block truncate text-[0.85rem] text-ink-mute">{last ? dayText(last) : party.phone || ' '}</span>
         </span>
         <span className="shrink-0 text-right">

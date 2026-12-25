@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { amountProblem, expressionToPoisha } from '../ui/AmountPad'
 import { evaluate, formatResult, hasOperation, pressKey, type CalcKey } from './calc'
 import { addDays, isValidDay, monthEnd, monthStart, presetRange, todayDhaka } from './dates'
-import { balancesByParty, buildCashRows, buildReport, cashTotals, dueTotals, ledgerCashDirection, withRunningBalance } from './ledger'
+import {
+  balancesByParty, buildCashRows, buildReport, cashTotals, dueTotals, ledgerCashDirection, matchesPartyFilter, toPartyFilter, withRunningBalance,
+} from './ledger'
 import { formatAmount, formatMoney, MAX_POISHA, parseAmount, poishaToInput, takaToPoisha, toBanglaDigits, toLatinDigits } from './money'
 import type { CashEntry, LedgerEntry, Party } from './types'
 
@@ -319,5 +321,37 @@ describe('report and due edges', () => {
     const entries = [entry('1', 'a', 'got', 1, '2026-12-25')]
     expect(dueTotals([karim], balancesByParty(entries))).toEqual({ receivable: 0, payable: 100 })
     expect(buildCashRows([], entries, new Map([[karim.id, karim]])).map((row) => row.entryId)).toEqual(['1'])
+  })
+})
+
+describe('the filter of the customer and supplier lists', () => {
+  const star = { favorite: true }
+  const plain = {}
+
+  it('shows everyone under "all"', () => {
+    expect(matchesPartyFilter(plain, 0, 'all')).toBe(true)
+    expect(matchesPartyFilter(star, 500, 'all')).toBe(true)
+  })
+
+  it('shows only marked people under "favorite", whatever their balance', () => {
+    expect(matchesPartyFilter(star, 0, 'favorite')).toBe(true)
+    expect(matchesPartyFilter(plain, 500, 'favorite')).toBe(false)
+    // A row from before the mark existed has no field at all.
+    expect(matchesPartyFilter({ favorite: undefined }, 500, 'favorite')).toBe(false)
+  })
+
+  it('splits people by whether any money is still open, in either direction', () => {
+    expect(matchesPartyFilter(plain, 500, 'open')).toBe(true)
+    expect(matchesPartyFilter(plain, -500, 'open')).toBe(true)
+    expect(matchesPartyFilter(plain, 0, 'open')).toBe(false)
+    expect(matchesPartyFilter(plain, 0, 'settled')).toBe(true)
+    expect(matchesPartyFilter(plain, -1, 'settled')).toBe(false)
+  })
+
+  it('reads a filter from an address, and takes anything unknown as "all"', () => {
+    expect(toPartyFilter('favorite')).toBe('favorite')
+    expect(toPartyFilter('settled')).toBe('settled')
+    expect(toPartyFilter('everything')).toBe('all')
+    expect(toPartyFilter(null)).toBe('all')
   })
 })

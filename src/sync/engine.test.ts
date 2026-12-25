@@ -14,6 +14,7 @@ import {
   listLedgerEntries,
   listParties,
   nextEditTime,
+  setFavorite,
   setClockOffset,
   updateLedgerEntry,
 } from '../db/repo'
@@ -246,6 +247,23 @@ describe('sync', () => {
     expect(await countPending(db)).toMatchObject({ pending: 0, rejected: 0 })
     expect(cloud.rows.get(`parties:${karim.id}`)?.row.deleted_at).not.toBeNull()
     expect([...cloud.rows.values()].filter((item) => item.table === 'ledger_entries')).toHaveLength(2)
+  })
+
+  it('sends a favourite to the cloud and takes one set on another device', async () => {
+    const { db, context, cloud, shop, karim } = await setUp()
+    await runSync(context)
+    await setFavorite(db, (await db.parties.get([shop.id, karim.id]))!, true)
+    expect(await runSync(context)).toBe('ok')
+    expect(cloud.rows.get(`parties:${karim.id}`)?.row.favorite).toBe(true)
+    // Sent and settled: the star is still on this device.
+    expect(await db.parties.get([shop.id, karim.id])).toMatchObject({ favorite: true })
+    expect((await countPending(db)).pending).toBe(0)
+
+    // Another device takes the star away, later.
+    const server = cloud.rows.get(`parties:${karim.id}`)!.row
+    cloud.put('parties', { ...server, favorite: false, edited_ms: server.edited_ms + 10 })
+    expect(await runSync(context)).toBe('ok')
+    expect((await db.parties.get([shop.id, karim.id]))!.favorite).toBe(false)
   })
 
   it('learns the server\'s clock from a push too, so the next edit here is not older than the server thinks', async () => {

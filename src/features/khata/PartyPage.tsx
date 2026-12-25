@@ -1,8 +1,9 @@
-import { BellRing, Copy, FileText, MessageCircle, Pencil, Phone, Share2 } from 'lucide-react'
+import { BellRing, Copy, FileText, MessageCircle, Pencil, Phone, Share2, Star } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { useKhata } from '../../app/session'
 import { useParty, usePartyEntries } from '../../db/hooks'
+import { setFavorite } from '../../db/repo'
 import { todayDhaka } from '../../domain/dates'
 import { withRunningBalance, type EntryWithBalance } from '../../domain/ledger'
 import type { Party, Shop } from '../../domain/types'
@@ -33,7 +34,7 @@ const FIRST_ROWS = 200
 export function PartyPage() {
   const { partyId } = useParams()
   const { t, money, amount, day } = useI18n()
-  const { shop } = useKhata()
+  const { db, shop } = useKhata()
   const navigate = useNavigate()
   const toast = useToast()
   const party = useParty(partyId)
@@ -70,6 +71,17 @@ export function PartyPage() {
     else setReminding(true)
   }
 
+  const toggleFavorite = async () => {
+    const next = !party.favorite
+    try {
+      await setFavorite(db, party, next)
+      toast(t(next ? 'favoriteAdded' : 'favoriteRemoved'))
+    } catch (error) {
+      console.error('The favourite could not be saved', error)
+      toast(t('favoriteFailed'), 'error')
+    }
+  }
+
   const statement = () =>
     exportPdf({
       title: t('statementTitle'),
@@ -84,9 +96,18 @@ export function PartyPage() {
         subtitle={party.phone || t(isCustomer ? 'customer' : 'supplier')}
         fallback={isCustomer ? '/' : '/?type=supplier'}
         actions={
-          <IconButton label={t('editParty')} tone="light" onClick={() => navigate(`/party/${party.id}/edit`)}>
-            <Pencil className="size-5" aria-hidden />
-          </IconButton>
+          <>
+            <IconButton
+              label={t(party.favorite ? 'favoriteRemove' : 'favoriteAdd')}
+              tone="light"
+              onClick={() => void toggleFavorite()}
+            >
+              <Star className={cx('size-5', party.favorite && 'fill-gold text-gold')} aria-hidden />
+            </IconButton>
+            <IconButton label={t('editParty')} tone="light" onClick={() => navigate(`/party/${party.id}/edit`)}>
+              <Pencil className="size-5" aria-hidden />
+            </IconButton>
+          </>
         }
       />
       <Page className="pb-32">
