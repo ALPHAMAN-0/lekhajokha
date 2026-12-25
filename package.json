@@ -1,7 +1,7 @@
 {
   "name": "lekhajokha",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Offline-first digital khata (ledger) for small shops: dues, cash book, reports, reminders, calculator and backup. Bangla and English. Web and Android.",
   "license": "MIT",
   "type": "module",
